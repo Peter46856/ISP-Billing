@@ -1,0 +1,258 @@
+'use strict';
+require('./environment');
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { recordNasEvent } = require('../../services/radiusNasRecovery');
+const { admitLogin } = require('../../services/radiusAdmission');
+const { closeStaleSession } = require('../../controllers/radiusRecoveryController');
+const { accessPassword } = require('./environment');
+const { initializeDatabase, withTransaction, query, closeDatabase } = require('../../db');
+const { encryptSecret } = require('../../utils/crypto');
+const { recordAccounting } = require('../../services/radiusAccounting');
+const { finalizeTransaction } = require('../../services/transactionProcessor');
+let checks = 0;
+function pass(name) { checks += 1; console.log('PASS ' + name); }
+async function main() {
+    assert.equal(process.env.DB_NAME, 'hotspot_integration_lab');
+    assert.equal(process.env.DB_PORT, '15432');
+    await initializeDatabase();
+    // Repeat the complete real migration against populated constraints later as well.
+    const plan = (await query(`INSERT INTO pricing_plans (plan_name, price_kes, speed_limit_up_down, session_duration_mins)
+        VALUES ('Lab-2M', 20, '2M/2M', 60) RETURNING id`)).rows[0];
+    const subscriber = (await query(`INSERT INTO subscribers (external_reference, display_name, phone)
+        VALUES ('lab-customer', 'Lab Customer', '254712345678') RETURNING id`)).rows[0];
+    const nas = (await query(`INSERT INTO network_access_servers (name, host, api_username, encrypted_password, radius_source_ip, radius_enabled)
+        VALUES ('lab-nas', '127.0.0.1', 'lab-api', $1, '127.0.0.1', TRUE) RETURNING id`, [encryptSecret('lab-router-password')])).rows[0];
+    const service = (await query(`INSERT INTO subscriber_services (subscriber_id, service_reference, access_type, plan_id, status)
+        VALUES ($1, 'lab-line', 'PPPOE', $2, 'ACTIVE') RETURNING id`, [subscriber.id, plan.id])).rows[0];
+    await query(`INSERT INTO service_network_configs (service_id, nas_id, username, encrypted_password, profile_name, expected_rate, auth_mode)
+        VALUES ($1, $2, 'lab-subscriber', $3, 'Lab-2M', '2M/2M', 'RADIUS')`, [service.id, nas.id, encryptSecret(accessPassword)]);
+    await initializeDatabase();
+    pass('fresh and populated schema migrations run successfully');
+    await assert.rejects(withTransaction(async client => {
+        await client.query(`INSERT INTO subscribers (external_reference, display_name, phone) VALUES ('rollback-test', 'Rollback', '254712345678')`);
+        throw new Error('intentional rollback');
+    }), /intentional rollback/);
+    assert.equal((await query("SELECT id FROM subscribers WHERE external_reference = 'rollback-test'")).rowCount, 0);
+    pass('database transaction rollback removes partially inserted state');
+    const event = { nas_ip: '127.0.0.1', username: 'lab-subscriber', session_id: 'direct-session', unique_session_id: 'direct-unique', status: 'Interim-Update', session_seconds: '300', input_octets: '100', input_gigawords: '1', output_octets: '500' };
+    const results = await Promise.all([recordAccounting(event), recordAccounting(event), recordAccounting(event)]);
+    assert.equal(results.filter(x => !x.duplicate).length, 1);
+    assert.equal((await query('SELECT id FROM radius_accounting_events WHERE service_id = $1', [service.id])).rowCount, 1);
+    pass('concurrent identical accounting events produce one durable event');
+    await recordAccounting({ ...event, status: 'Stop', session_seconds: '600', input_octets: '200' });
+    await recordAccounting({ ...event, status: 'Start', session_seconds: '0', input_octets: '0', input_gigawords: '0' });
+    let session = (await query("SELECT * FROM radius_sessions WHERE unique_session_id = 'direct-unique'")).rows[0];
+    assert.equal(session.input_bytes, '4294967496');
+    assert.equal(session.session_seconds, '600');
+    assert.ok(session.stopped_at);
+    pass('out-of-order Start does not reopen Stop or decrease exact cumulative usage');
+    await recordAccounting({ ...event, session_id: 'max-session', unique_session_id: 'max-unique', input_octets: '4294967295', input_gigawords: '4294967295' });
+    session = (await query("SELECT input_bytes::text FROM radius_sessions WHERE unique_session_id = 'max-unique'")).rows[0];
+    assert.equal(session.input_bytes, '18446744073709551615');
+    pass('PostgreSQL preserves maximum unsigned 64-bit byte counts');
+    await recordAccounting({ ...event, status: 'Stop', session_id: 'max-session', unique_session_id: 'max-unique', input_octets: '4294967295', input_gigawords: '4294967295' });
+    const candidates = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const admissions = await Promise.allSettled(candidates.map(admission_token => admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token })));
+    assert.equal(admissions.filter(x => x.status === 'fulfilled').length, 1);
+    const token = candidates[admissions.findIndex(x => x.status === 'fulfilled')];
+    assert.equal((await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: token })).duplicate, true);
+    pass('concurrent admissions reserve one slot and same-token retry is idempotent');
+    const linked = { ...event, status: 'Start', unique_session_id: 'admission-unique', session_id: 'admission-session', admission_token: 'billing:' + token };
+    await recordAccounting(linked);
+    await assert.rejects(admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: crypto.randomUUID() }), /limit reached/);
+    await recordAccounting({ ...linked, status: 'Stop' });
+    await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: crypto.randomUUID() });
+    pass('Class-correlated accounting consumes reservation and Stop releases capacity');
+    await query("UPDATE radius_login_reservations SET expires_at = NOW() - interval '1 second' WHERE service_id = $1 AND claimed_session_id IS NULL", [service.id]);
+    await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: crypto.randomUUID() });
+    pass('expired unclaimed login reservations no longer block admission');
+    await query("UPDATE radius_login_reservations SET expires_at = NOW() - interval '1 second' WHERE service_id = $1 AND claimed_session_id IS NULL", [service.id]);
+    await recordAccounting({ ...event, status: 'Start', unique_session_id: 'stale-unique', session_id: 'stale-session' });
+    await query("UPDATE radius_sessions SET last_event_at = NOW() - interval '20 minutes' WHERE unique_session_id = 'stale-unique'");
+    await assert.rejects(admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: crypto.randomUUID() }), /limit reached/);
+    const stale = (await query("SELECT id FROM radius_sessions WHERE unique_session_id = 'stale-unique'")).rows[0];
+    let response;
+    await closeStaleSession({ params: { id: stale.id }, body: { reason: 'Confirmed disconnected in the isolated lab', confirmed_disconnected: true }, admin: { sub: 'lab-admin' }, ip: '127.0.0.1' },
+        { json(body) { response = body; return this; }, status(code) { throw new Error('Unexpected stale close status ' + code); } });
+    assert.equal(response.closed, true);
+    assert.equal(response.network_disconnect_sent, false);
+    assert.equal((await query("SELECT stop_source FROM radius_sessions WHERE id = $1", [stale.id])).rows[0].stop_source, 'ADMIN_CONFIRMED');
+    assert.equal((await query("SELECT id FROM admin_audit_log WHERE action = 'CLOSE_STALE_RADIUS_SESSION' AND resource_id = $1", [stale.id])).rowCount, 1);
+    await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: crypto.randomUUID() });
+    await query("UPDATE radius_login_reservations SET expires_at = NOW() - interval '1 second' WHERE service_id = $1 AND claimed_session_id IS NULL", [service.id]);
+    pass('stale sessions conservatively block admission until audited confirmed closure');
+    const boundary = Math.floor(Date.now() / 1000) - 30;
+    await query('UPDATE service_network_configs SET max_sessions = 4 WHERE service_id = $1', [service.id]);
+    const oldToken = crypto.randomUUID();
+    await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: oldToken });
+    await query('UPDATE radius_login_reservations SET created_at = to_timestamp($1) WHERE token = $2', [boundary - 10, oldToken]);
+    const oldWire = { ...event, status: 'Start', session_id: 'reused-wire', unique_session_id: 'reused-unique', admission_token: oldToken, event_timestamp: String(boundary - 10) };
+    await recordAccounting(oldWire);
+    const oldPending = crypto.randomUUID();
+    await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: oldPending });
+    await query('UPDATE radius_login_reservations SET created_at = to_timestamp($1) WHERE token = $2', [boundary - 10, oldPending]);
+    const newerToken = crypto.randomUUID();
+    await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: newerToken });
+    const newer = { ...event, status: 'Start', session_id: 'newer-session', unique_session_id: 'newer-unique', admission_token: newerToken, event_timestamp: String(boundary + 5) };
+    await recordAccounting(newer);
+    const reset = { nas_ip: '127.0.0.1', status: 'Accounting-Off', event_timestamp: String(boundary) };
+    assert.equal((await recordNasEvent(reset)).outcome, 'APPLIED');
+    assert.equal((await query('SELECT stop_source FROM radius_sessions WHERE admission_token = $1', [oldToken])).rows[0].stop_source, 'NAS_RESET');
+    assert.equal((await query('SELECT stopped_at FROM radius_sessions WHERE admission_token = $1', [newerToken])).rows[0].stopped_at, null);
+    assert.ok((await query('SELECT cancelled_at FROM radius_login_reservations WHERE token = $1', [oldPending])).rows[0].cancelled_at);
+    await assert.rejects(admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: crypto.randomUUID() }), /offline/);
+    pass('timestamped NAS shutdown closes only older sessions/reservations and denies admission');
+    assert.equal((await recordNasEvent(reset)).duplicate, true);
+    assert.equal((await recordNasEvent({ ...reset, status: 'Accounting-On', event_timestamp: String(boundary - 1) })).outcome, 'IGNORED');
+    assert.equal((await query('SELECT radius_accounting_state FROM network_access_servers WHERE id = $1', [nas.id])).rows[0].radius_accounting_state, 'OFF');
+    assert.equal((await recordNasEvent({ nas_ip: '127.0.0.1', status: 'Accounting-On' })).outcome, 'REVIEW');
+    assert.equal((await recordNasEvent({ ...reset, status: 'Accounting-On', event_timestamp: String(boundary + 1) })).outcome, 'APPLIED');
+    await recordAccounting({ ...newer, status: 'Interim-Update', event_timestamp: String(boundary - 5) });
+    assert.equal((await query('SELECT stopped_at FROM radius_sessions WHERE admission_token = $1', [newerToken])).rows[0].stopped_at, null);
+    pass('duplicate, older and untimestamped NAS events cannot undo a newer boundary');
+    const afterBoot = crypto.randomUUID();
+    await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: afterBoot });
+    await recordAccounting({ ...oldWire, admission_token: afterBoot, event_timestamp: String(boundary + 10) });
+    assert.equal((await query("SELECT id FROM radius_sessions WHERE nas_id = $1 AND wire_unique_session_id = 'reused-unique'", [nas.id])).rowCount, 2);
+    await recordAccounting({ ...oldWire, status: 'Interim-Update', event_timestamp: String(boundary + 11) });
+    assert.equal((await query('SELECT stopped_at FROM radius_sessions WHERE admission_token = $1', [afterBoot])).rows[0].stopped_at, null);
+    pass('Class cookies separate reused NAS session IDs and late old-generation packets stay closed');
+    await recordAccounting({ ...event, status: 'Start', unique_session_id: 'late-orphan', session_id: 'late-orphan', event_timestamp: String(boundary - 20) });
+    assert.equal((await query("SELECT stop_source FROM radius_sessions WHERE unique_session_id = 'late-orphan'")).rows[0].stop_source, 'NAS_RESET');
+    pass('a delayed pre-boundary accounting event cannot create an orphan open session');
+    await query(`CREATE FUNCTION lab_reject_nas_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action = 'NAS_ACCOUNTING_BOUNDARY' THEN RAISE EXCEPTION 'intentional NAS audit failure'; END IF; RETURN NEW; END $$`);
+    await query('CREATE TRIGGER lab_nas_audit_failure BEFORE INSERT ON admin_audit_log FOR EACH ROW EXECUTE FUNCTION lab_reject_nas_audit()');
+    await assert.rejects(recordNasEvent({ ...reset, status: 'Accounting-On', event_timestamp: String(boundary + 2) }), /intentional NAS audit failure/);
+    assert.equal((await query('SELECT radius_reset_at FROM network_access_servers WHERE id = $1', [nas.id])).rows[0].radius_reset_at.getTime(), (boundary + 1) * 1000);
+    await query('DROP TRIGGER lab_nas_audit_failure ON admin_audit_log');
+    await query('DROP FUNCTION lab_reject_nas_audit()');
+    pass('NAS recovery audit failure rolls back boundary and accounting changes');
+    await recordAccounting({ ...oldWire, admission_token: afterBoot, status: 'Stop', event_timestamp: String(boundary + 12) });
+    await recordAccounting({ ...newer, status: 'Stop', event_timestamp: String(boundary + 12) });
+    await query("UPDATE radius_login_reservations SET expires_at = NOW() - interval '1 second' WHERE service_id = $1 AND claimed_session_id IS NULL", [service.id]);
+    await query('UPDATE service_network_configs SET max_sessions = 1 WHERE service_id = $1', [service.id]);
+
+
+    const tx = (await query(`INSERT INTO transactions (provider, reference_id, phone, amount, plan_id)
+        VALUES ('MPESA_DARAJA', 'lab-checkout', '254712345678', 20, $1) RETURNING id`, [plan.id])).rows[0];
+    await query(`CREATE FUNCTION lab_reject_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'intentional outbox failure'; END $$`);
+    await query(`CREATE TRIGGER lab_outbox_failure BEFORE INSERT ON provisioning_queue FOR EACH ROW EXECUTE FUNCTION lab_reject_outbox()`);
+    const callback = { referenceId: 'lab-checkout', newReferenceId: 'lab-receipt', provider: 'MPESA_DARAJA', isSuccess: true, amount: 20, phone: '254712345678', rawPayload: {} };
+    await assert.rejects(finalizeTransaction(callback), /intentional outbox failure/);
+    assert.equal((await query('SELECT status FROM transactions WHERE id = $1', [tx.id])).rows[0].status, 'PENDING');
+    assert.equal((await query('SELECT id FROM hotspot_users WHERE transaction_id = $1', [tx.id])).rowCount, 0);
+    await query('DROP TRIGGER lab_outbox_failure ON provisioning_queue');
+    await query('DROP FUNCTION lab_reject_outbox()');
+    pass('outbox insertion failure rolls back payment success and voucher creation');
+    await finalizeTransaction(callback);
+    assert.equal((await finalizeTransaction(callback)).status, 'ALREADY_PROCESSED');
+    await finalizeTransaction({ ...callback, isSuccess: false });
+    const settled = (await query('SELECT * FROM transactions WHERE id = $1', [tx.id])).rows[0];
+    assert.equal(settled.status, 'SUCCESS'); assert.equal(settled.reference_id, 'lab-checkout');
+    assert.equal(settled.receipt_reference, 'lab-receipt');
+    assert.equal((await query('SELECT id FROM hotspot_users WHERE transaction_id = $1', [tx.id])).rowCount, 1);
+    assert.equal((await query('SELECT id FROM provisioning_queue')).rowCount, 1);
+    pass('duplicate success and late failure preserve one paid voucher and one outbox command');
+    const schema = fs.readFileSync(path.resolve(__dirname, '../../db/schema.sql'), 'utf8');
+    await withTransaction(client => client.query(schema));
+    pass('complete migration reruns after successful payments and accounting records');
+    const legacyToken = crypto.randomUUID();
+    await admitLogin({ username: 'lab-subscriber', nas_ip: '127.0.0.1', admission_token: legacyToken });
+    await query(`INSERT INTO radius_sessions (nas_id, service_id, unique_session_id, session_id, username, started_at, last_event_at)
+        VALUES ($1, $2, 'legacy-wire-unique', 'legacy-wire-session', 'lab-subscriber', NOW(), NOW())`, [nas.id, service.id]);
+    await query("UPDATE radius_login_reservations SET claimed_session_id = 'legacy-wire-unique' WHERE token = $1", [legacyToken]);
+    await withTransaction(client => client.query(schema));
+    await recordAccounting({ ...event, status: 'Stop', unique_session_id: 'legacy-wire-unique', session_id: 'legacy-wire-session', admission_token: legacyToken });
+    const legacy = (await query("SELECT * FROM radius_sessions WHERE session_id = 'legacy-wire-session'")).rows;
+    assert.equal(legacy.length, 1); assert.ok(legacy[0].stopped_at);
+    assert.equal(legacy[0].unique_session_id, 'legacy-wire-unique');
+    assert.equal(legacy[0].admission_token, legacyToken);
+    pass('migration backfills existing Class correlations without splitting a live legacy session');
+
+    const { issueInvoice } = require('../../services/invoicing');
+    const invoiceInput = { service_id: service.id, request_key: 'lab-invoice-1', description: 'Access period', period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', subtotal_minor: '10003', tax_bps: 1600 };
+    const issued = await Promise.all([issueInvoice(invoiceInput, 'lab', '127.0.0.1'), issueInvoice(invoiceInput, 'lab', '127.0.0.1')]);
+    assert.equal(issued[0].invoice.id, issued[1].invoice.id);
+    assert.equal(issued[0].invoice.total_minor, '11603');
+    assert.equal(issued.filter(row => row.replayed).length, 1);
+    await assert.rejects(issueInvoice({ ...invoiceInput, description: 'Changed' }, 'lab', '127.0.0.1'), err => err.status === 409);
+    await assert.rejects(issueInvoice({ ...invoiceInput, request_key: 'overlap', period_start: '2026-11-15' }, 'lab', '127.0.0.1'), err => err.status === 409);
+    await assert.rejects(query('UPDATE billing_invoices SET description = $1 WHERE id = $2', ['Changed', issued[0].invoice.id]), /immutable/);
+    pass('concurrent invoice retries, exact amounts, overlap prevention and immutable issued records');
+    await query(`CREATE FUNCTION lab_reject_invoice_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action = 'ISSUE_INVOICE' THEN RAISE EXCEPTION 'intentional invoice audit failure'; END IF; RETURN NEW; END $$`);
+    await query(`CREATE TRIGGER lab_invoice_audit_failure BEFORE INSERT ON admin_audit_log FOR EACH ROW EXECUTE FUNCTION lab_reject_invoice_audit()`);
+    await assert.rejects(issueInvoice({ ...invoiceInput, request_key: 'rollback-invoice', period_start: '2026-12-01', period_end: '2027-01-01' }, 'lab', '127.0.0.1'), /intentional invoice audit failure/);
+    assert.equal((await query("SELECT id FROM billing_invoices WHERE request_key = 'rollback-invoice'")).rowCount, 0);
+    await query('DROP TRIGGER lab_invoice_audit_failure ON admin_audit_log');
+    await query('DROP FUNCTION lab_reject_invoice_audit()');
+    await withTransaction(client => client.query(schema));
+    assert.equal((await query('SELECT id FROM billing_invoices WHERE id = $1', [issued[0].invoice.id])).rowCount, 1);
+    pass('invoice audit failure rolls back issuance and populated schema rerun preserves invoices');
+
+    const { recordReceipt, allocatePayment } = require('../../services/paymentAllocation');
+    const billingSubscriber = issued[0].invoice.subscriber_id;
+    const receiptInput = { subscriber_id: billingSubscriber, source: 'CASH_MANUAL', external_reference: 'lab-cash-1', amount_minor: '20000', reason: 'Confirmed lab cash received' };
+    const receiptRace = await Promise.all([recordReceipt(receiptInput, 'lab', '127.0.0.1'), recordReceipt(receiptInput, 'lab', '127.0.0.1')]);
+    assert.equal(receiptRace[0].receipt.id, receiptRace[1].receipt.id);
+    assert.equal(receiptRace.filter(row => row.replayed).length, 1);
+    const receipt = receiptRace[0].receipt;
+    const allocationInput = { receipt_id: receipt.id, invoice_id: issued[0].invoice.id, request_key: 'lab-allocation-1', amount_minor: '7000', reason: 'Confirmed allocation to invoice' };
+    const invoiceRace = await Promise.allSettled([allocatePayment(allocationInput, 'lab', '127.0.0.1'), allocatePayment({ ...allocationInput, request_key: 'lab-allocation-2' }, 'lab', '127.0.0.1')]);
+    assert.equal(invoiceRace.filter(row => row.status === 'fulfilled').length, 1);
+    assert.equal(invoiceRace.find(row => row.status === 'rejected').reason.status, 409);
+    const partial = (await query('SELECT * FROM billing_invoice_balances WHERE id = $1', [issued[0].invoice.id])).rows[0];
+    assert.equal(partial.payment_status, 'PARTIAL'); assert.equal(partial.paid_minor, '7000'); assert.equal(partial.outstanding_minor, '4603');
+    const winning = invoiceRace.find(row => row.status === 'fulfilled').value.allocation;
+    assert.equal((await allocatePayment({ ...allocationInput, request_key: winning.request_key }, 'lab', '127.0.0.1')).replayed, true);
+    await assert.rejects(allocatePayment({ ...allocationInput, request_key: winning.request_key, amount_minor: '1' }, 'lab', '127.0.0.1'), err => err.status === 409);
+    await allocatePayment({ ...allocationInput, request_key: 'lab-complete', amount_minor: '4603' }, 'lab', '127.0.0.1');
+    const paid = (await query('SELECT * FROM billing_invoice_balances WHERE id = $1', [issued[0].invoice.id])).rows[0];
+    assert.equal(paid.payment_status, 'PAID'); assert.equal(paid.outstanding_minor, '0');
+    pass('receipt and allocation retries, concurrent invoice cap, partial and paid balances');
+    const nextInvoices = await Promise.all([
+        issueInvoice({ ...invoiceInput, request_key: 'next-invoice-1', period_start: '2026-12-01', period_end: '2027-01-01' }, 'lab', '127.0.0.1'),
+        issueInvoice({ ...invoiceInput, request_key: 'next-invoice-2', period_start: '2027-01-01', period_end: '2027-02-01' }, 'lab', '127.0.0.1')
+    ]);
+    const receiptCapRace = await Promise.allSettled(nextInvoices.map((row, n) => allocatePayment({ ...allocationInput, invoice_id: row.invoice.id, request_key: 'receipt-race-' + n, amount_minor: '6000' }, 'lab', '127.0.0.1')));
+    assert.equal(receiptCapRace.filter(row => row.status === 'fulfilled').length, 1);
+    assert.equal(receiptCapRace.find(row => row.status === 'rejected').reason.status, 409);
+    const receiptBalance = (await query('SELECT * FROM billing_receipt_balances WHERE id = $1', [receipt.id])).rows[0];
+    assert.equal(receiptBalance.unallocated_minor, '2397');
+    await assert.rejects(recordReceipt({ ...receiptInput, source: 'TRANSACTION', external_reference: 'lab-checkout', transaction_id: tx.id, amount_minor: undefined }, 'lab', '127.0.0.1'), /already funds/);
+    const foreignSubscriber = (await query("INSERT INTO subscribers (external_reference, display_name, phone) VALUES ('foreign-billing', 'Foreign', '254712345678') RETURNING id")).rows[0];
+    const foreignReceipt = await recordReceipt({ ...receiptInput, subscriber_id: foreignSubscriber.id, external_reference: 'foreign-cash' }, 'lab', '127.0.0.1');
+    await assert.rejects(allocatePayment({ ...allocationInput, invoice_id: nextInvoices[0].invoice.id, receipt_id: foreignReceipt.receipt.id, request_key: 'cross-subscriber' }, 'lab', '127.0.0.1'), err => err.status === 409);
+    pass('concurrent receipt cap, voucher double-spend rejection and subscriber ownership isolation');
+
+    const standaloneTx = (await query(`INSERT INTO transactions (provider, reference_id, phone, amount, plan_id, status)
+        VALUES ('MPESA_DARAJA', 'lab-invoice-checkout', '254712345678', 80.03, $1, 'SUCCESS') RETURNING id`, [plan.id])).rows[0];
+    const gatewayReceipt = await recordReceipt({ subscriber_id: billingSubscriber, source: 'TRANSACTION', external_reference: 'lab-invoice-checkout', transaction_id: standaloneTx.id, reason: 'Verified unvouchered receipt' }, 'lab', '127.0.0.1');
+    assert.equal(gatewayReceipt.receipt.amount_minor, '8003');
+    const smallInvoice = await issueInvoice({ ...invoiceInput, request_key: 'small-invoice', period_start: '2027-02-01', period_end: '2027-03-01', subtotal_minor: '5000', tax_bps: 0 }, 'lab', '127.0.0.1');
+    const secondCash = await recordReceipt({ ...receiptInput, external_reference: 'second-cash' }, 'lab', '127.0.0.1');
+    const differentReceipts = await Promise.allSettled([gatewayReceipt, secondCash].map((row, n) => allocatePayment({ ...allocationInput, receipt_id: row.receipt.id, invoice_id: smallInvoice.invoice.id, request_key: 'different-receipt-' + n, amount_minor: '4000' }, 'lab', '127.0.0.1')));
+    assert.equal(differentReceipts.filter(row => row.status === 'fulfilled').length, 1);
+    assert.equal(differentReceipts.find(row => row.status === 'rejected').reason.status, 409);
+    assert.equal((await query('SELECT outstanding_minor FROM billing_invoice_balances WHERE id = $1', [smallInvoice.invoice.id])).rows[0].outstanding_minor, '1000');
+    pass('unvouchered successful transaction derives exact receipt amount; different receipts cannot overpay one invoice');
+
+    await query(`CREATE FUNCTION lab_reject_billing_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action IN ('RECORD_BILLING_RECEIPT', 'ALLOCATE_INVOICE_PAYMENT') THEN RAISE EXCEPTION 'intentional billing audit failure'; END IF; RETURN NEW; END $$`);
+    await query(`CREATE TRIGGER lab_billing_audit_failure BEFORE INSERT ON admin_audit_log FOR EACH ROW EXECUTE FUNCTION lab_reject_billing_audit()`);
+    await assert.rejects(recordReceipt({ ...receiptInput, external_reference: 'receipt-rollback' }, 'lab', '127.0.0.1'), /intentional billing audit failure/);
+    await assert.rejects(allocatePayment({ ...allocationInput, invoice_id: nextInvoices[0].invoice.id, request_key: 'allocation-rollback', amount_minor: '100' }, 'lab', '127.0.0.1'), /intentional billing audit failure/);
+    assert.equal((await query("SELECT id FROM billing_receipts WHERE external_reference = 'receipt-rollback'")).rowCount, 0);
+    assert.equal((await query("SELECT id FROM billing_allocations WHERE request_key = 'allocation-rollback'")).rowCount, 0);
+    await query('DROP TRIGGER lab_billing_audit_failure ON admin_audit_log');
+    await query('DROP FUNCTION lab_reject_billing_audit()');
+    await assert.rejects(query('DELETE FROM billing_allocations WHERE id = $1', [winning.id]), /immutable/);
+    await assert.rejects(query('UPDATE billing_receipts SET amount_minor = 1 WHERE id = $1', [receipt.id]), /immutable/);
+    await withTransaction(client => client.query(schema));
+    assert.equal((await query('SELECT unallocated_minor FROM billing_receipt_balances WHERE id = $1', [receipt.id])).rows[0].unallocated_minor, '2397');
+    pass('receipt/allocation audit rollback, append-only protection and populated migration rerun');
+
+    console.log(`DATABASE LAB: ${checks} checks passed`);
+}
+main().catch(err => { console.error(err); process.exitCode = 1; }).finally(closeDatabase);

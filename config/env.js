@@ -1,0 +1,170 @@
+'use strict';
+
+/**
+ * config/env.js
+ * Centralized, validated environment configuration. All modules read
+ * config from here instead of touching process.env directly.
+ */
+
+const path = require('path');
+const dotenv = require('dotenv');
+
+dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+
+function requireEnv(key) {
+    const value = process.env[key];
+    if (value === undefined || value === null || value.trim() === '') {
+        throw new Error(
+            `[CONFIG ERROR] Missing required environment variable: ${key}. ` +
+            `Check your .env file against .env.example.`
+        );
+    }
+    return value;
+}
+
+function optionalEnv(key, fallback) {
+    const value = process.env[key];
+    return value === undefined || value === null || value.trim() === '' ? fallback : value;
+}
+
+function toInt(value, fallback) {
+    const parsed = parseInt(value, 10);
+    return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+function toBool(value, fallback) {
+    if (value === undefined || value === null || value.trim() === '') return fallback;
+    return value.trim().toLowerCase() === 'true';
+}
+
+function toArray(value, fallback) {
+    if (value === undefined || value === null || value.trim() === '') return fallback;
+    return value.split(',').map((v) => v.trim()).filter(Boolean);
+}
+
+const NODE_ENV = optionalEnv('NODE_ENV', 'development');
+const isProduction = NODE_ENV === 'production';
+
+// Secrets that MUST be strong in production. We fail startup in production
+// if these are missing or left at an obviously weak default, rather than
+// silently booting with an insecure configuration.
+function requireProductionSecret(key, minLength = 32) {
+    const value = requireEnv(key);
+    if (isProduction && value.length < minLength) {
+        throw new Error(
+            `[CONFIG ERROR] ${key} must be at least ${minLength} characters in production. ` +
+            `Generate one with: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
+        );
+    }
+    return value;
+}
+
+const config = Object.freeze({
+    env: NODE_ENV,
+    isProduction,
+
+    server: Object.freeze({
+        port: toInt(process.env.PORT, 4000),
+        host: optionalEnv('HOST', '0.0.0.0'),
+        trustProxy: toBool(process.env.TRUST_PROXY, true),
+    }),
+
+    db: Object.freeze({
+        host: requireEnv('DB_HOST'),
+        port: toInt(process.env.DB_PORT, 5432),
+        user: requireEnv('DB_USER'),
+        password: requireEnv('DB_PASSWORD'),
+        database: requireEnv('DB_NAME'),
+        ssl: toBool(process.env.DB_SSL, false),
+        pool: Object.freeze({
+            max: toInt(process.env.DB_POOL_MAX, 20),
+            min: toInt(process.env.DB_POOL_MIN, 2),
+            idleTimeoutMillis: toInt(process.env.DB_POOL_IDLE_TIMEOUT_MS, 30000),
+            connectionTimeoutMillis: toInt(process.env.DB_POOL_CONN_TIMEOUT_MS, 5000),
+        }),
+        startupRetry: Object.freeze({
+            maxAttempts: toInt(process.env.DB_STARTUP_RETRY_MAX_ATTEMPTS, 10),
+            delayMs: toInt(process.env.DB_STARTUP_RETRY_DELAY_MS, 3000),
+        }),
+    }),
+
+    mikrotik: Object.freeze({
+        host: optionalEnv('MIKROTIK_HOST', ''),
+        port: toInt(process.env.MIKROTIK_PORT, 443),
+        user: optionalEnv('MIKROTIK_USER', ''),
+        password: optionalEnv('MIKROTIK_PASSWORD', ''),
+        useSsl: toBool(process.env.MIKROTIK_USE_SSL, true),
+    }),
+
+    mpesa: Object.freeze({
+        consumerKey: optionalEnv('MPESA_CONSUMER_KEY', ''),
+        consumerSecret: optionalEnv('MPESA_CONSUMER_SECRET', ''),
+        shortcode: optionalEnv('MPESA_SHORTCODE', ''),
+        passkey: optionalEnv('MPESA_PASSKEY', ''),
+        callbackUrl: optionalEnv('MPESA_CALLBACK_URL', ''),
+        environment: optionalEnv('MPESA_ENVIRONMENT', 'sandbox'),
+        baseUrl: optionalEnv('MPESA_ENVIRONMENT', 'sandbox') === 'production'
+            ? 'https://api.safaricom.co.ke'
+            : 'https://sandbox.safaricom.co.ke',
+    }),
+
+    aggregator: Object.freeze({
+        apiKey: optionalEnv('AGGREGATOR_API_KEY', ''),
+        baseUrl: optionalEnv('AGGREGATOR_BASE_URL', ''),
+        webhookSecret: optionalEnv('AGGREGATOR_WEBHOOK_SECRET', ''),
+    }),
+
+    // Trusted source IPs for the M-Pesa webhook. Defense-in-depth on top
+    // of (not a replacement for) network-level allowlisting at the
+    // reverse proxy / firewall. Safaricom publishes its outbound IP
+    // ranges in the Daraja integration guide; populate MPESA_TRUSTED_IPS
+    // in .env with those ranges before going live.
+    mpesaTrustedIps: toArray(process.env.MPESA_TRUSTED_IPS, []),
+
+    auth: Object.freeze({
+        jwtSecret: requireProductionSecret('JWT_SECRET'),
+        jwtExpiresIn: optionalEnv('JWT_EXPIRES_IN', '8h'),
+        adminUsername: process.env.TENANCY_ENABLED === 'true' ? optionalEnv('ADMIN_USERNAME', '') : requireEnv('ADMIN_USERNAME'),
+        // bcrypt hash of the admin password — never a plaintext password.
+        adminPasswordHash: process.env.TENANCY_ENABLED === 'true' ? optionalEnv('ADMIN_PASSWORD_HASH', '') : requireEnv('ADMIN_PASSWORD_HASH'),
+    }),
+
+    security: Object.freeze({
+        // 32-byte (64 hex char) key used for AES-256-GCM encryption of
+        // voucher passwords at rest. Generate with:
+        //   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+        voucherEncryptionKey: requireProductionSecret('VOUCHER_ENCRYPTION_KEY', 64),
+    }),
+
+    rateLimit: Object.freeze({
+        windowMs: toInt(process.env.RATE_LIMIT_WINDOW_MS, 60000),
+        publicMax: toInt(process.env.RATE_LIMIT_PUBLIC_MAX, 30),
+        webhookMax: toInt(process.env.RATE_LIMIT_WEBHOOK_MAX, 120),
+        adminMax: toInt(process.env.RATE_LIMIT_ADMIN_MAX, 60),
+    }),
+
+    radius: Object.freeze({
+        bridgeToken: optionalEnv('RADIUS_BRIDGE_TOKEN', ''),
+        allowedIps: toArray(process.env.RADIUS_BRIDGE_ALLOWED_IPS, ['127.0.0.1', '::1']),
+    }),
+
+    ops: Object.freeze({
+        healthToken: optionalEnv('OPS_HEALTH_TOKEN', ''),
+    }),
+
+    workers: Object.freeze({
+        expirySweepIntervalMs: toInt(process.env.EXPIRY_SWEEP_INTERVAL_MS, 60000),
+        reconciliationIntervalMs: toInt(process.env.RECONCILIATION_INTERVAL_MS, 30000),
+        reconciliationMaxAttempts: toInt(process.env.RECONCILIATION_MAX_ATTEMPTS, 8),
+        pendingTransactionTimeoutMins: toInt(process.env.PENDING_TX_TIMEOUT_MINS, 5),
+    }),
+
+    cors: Object.freeze({
+        // The captive portal is normally served same-origin from the
+        // backend or from the router itself; only add origins here if
+        // the portal is hosted separately.
+        allowedOrigins: toArray(process.env.CORS_ALLOWED_ORIGINS, []),
+    }),
+});
+
+module.exports = config;

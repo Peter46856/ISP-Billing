@@ -1,0 +1,10 @@
+'use strict';
+const { port } = require('./environment');
+const express = require('express');
+const { closeDatabase } = require('../../db');
+const app = express();
+app.use(express.json({ limit: '8kb' }));
+app.get('/health', (_req, res) => res.json({ lab: true }));
+app.use('/internal/radius', require('../../routes/radiusRoutes'));
+const server = app.listen(port, '127.0.0.1', () => console.log('LAB bridge listening on loopback port ' + port));
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => server.close(async () => { await closeDatabase(); process.exit(0); }));

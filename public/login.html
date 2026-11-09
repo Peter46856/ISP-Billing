@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="format-detection" content="telephone=no">
+<title>Connect to WiFi</title>
+
+<!--
+    DESIGN NOTE: No external CDN, no external fonts, no external scripts.
+    Apple CNA and Android CaptivePortalLogin restrict outbound requests to
+    only the router / walled garden until authentication succeeds.
+-->
+
+<style>
+    :root {
+        --bg-primary: #0b0f14;
+        --bg-card: #141a21;
+        --accent: #22c55e;
+        --accent-hover: #16a34a;
+        --accent-dim: rgba(34, 197, 94, 0.15);
+        --text-primary: #f1f5f9;
+        --text-secondary: #94a3b8;
+        --text-muted: #64748b;
+        --border-color: #232b34;
+        --danger: #ef4444;
+        --danger-dim: rgba(239, 68, 68, 0.12);
+        --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+        height: 100%;
+        background-color: var(--bg-primary);
+        color: var(--text-primary);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-height: 100vh;
+        padding: 24px 16px 40px;
+        background:
+            radial-gradient(circle at 20% 0%, rgba(34, 197, 94, 0.08), transparent 40%),
+            radial-gradient(circle at 80% 100%, rgba(34, 197, 94, 0.06), transparent 45%),
+            var(--bg-primary);
+    }
+
+    .container { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 20px; }
+
+    .header { text-align: center; padding: 20px 0 4px; }
+    .header .logo-wrap {
+        width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 16px;
+        background: var(--accent-dim); display: flex; align-items: center; justify-content: center;
+    }
+    .header .logo-wrap svg { width: 28px; height: 28px; stroke: var(--accent); }
+    .header h1 { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin-top: 6px; font-size: 13.5px; color: var(--text-secondary); }
+
+    .card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius); padding: 18px; }
+    .card-title { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 12px; }
+
+    #packagesGrid { display: flex; flex-direction: column; gap: 10px; }
+    .package-option {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 14px 16px; border-radius: 12px; border: 1.5px solid var(--border-color);
+        background: var(--bg-primary); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .package-option:active { transform: scale(0.99); }
+    .package-option.selected { border-color: var(--accent); background: var(--accent-dim); }
+    .package-option .pkg-left { display: flex; flex-direction: column; gap: 2px; }
+    .package-option .pkg-name { font-size: 15px; font-weight: 600; }
+    .package-option .pkg-meta { font-size: 12.5px; color: var(--text-secondary); }
+    .package-option .pkg-price { font-size: 17px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+
+    .radio-dot {
+        width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border-color);
+        flex-shrink: 0; display: flex; align-items: center; justify-content: center; transition: border-color 0.15s ease;
+    }
+    .package-option.selected .radio-dot { border-color: var(--accent); }
+    .radio-dot::after {
+        content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
+        opacity: 0; transform: scale(0.5); transition: all 0.15s ease;
+    }
+    .package-option.selected .radio-dot::after { opacity: 1; transform: scale(1); }
+
+    .packages-placeholder, .packages-error { font-size: 13.5px; color: var(--text-secondary); text-align: center; padding: 20px 10px; }
+    .packages-error { color: var(--danger); }
+    .retry-btn {
+        margin-top: 10px; display: inline-block; font-size: 13px; color: var(--accent);
+        background: none; border: 1px solid var(--border-color); border-radius: 8px; padding: 6px 14px; cursor: pointer;
+    }
+
+    .field-group { display: flex; flex-direction: column; gap: 6px; }
+    .field-label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
+    .phone-input-wrap {
+        display: flex; align-items: center; background: var(--bg-primary); border: 1.5px solid var(--border-color);
+        border-radius: 12px; padding: 0 14px; transition: border-color 0.15s ease;
+    }
+    .phone-input-wrap.focused { border-color: var(--accent); }
+    .phone-input-wrap.invalid { border-color: var(--danger); }
+    .phone-prefix { font-size: 16px; color: var(--text-secondary); padding-right: 8px; border-right: 1px solid var(--border-color); margin-right: 10px; font-weight: 500; }
+    #phoneInput { flex: 1; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 16px; padding: 14px 0; font-family: inherit; letter-spacing: 0.02em; }
+    #phoneInput::placeholder { color: var(--text-muted); }
+    .field-hint { font-size: 12px; color: var(--text-muted); min-height: 16px; }
+    .field-hint.error { color: var(--danger); }
+
+    .pay-button {
+        width: 100%; padding: 16px; border-radius: 12px; border: none; background: var(--accent);
+        color: #052e14; font-size: 16px; font-weight: 700; cursor: pointer;
+        transition: background 0.15s ease, opacity 0.15s ease; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .pay-button:active { background: var(--accent-hover); }
+    .pay-button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .footer-note { text-align: center; font-size: 11.5px; color: var(--text-muted); padding: 4px 12px; line-height: 1.5; }
+
+    .banner { display: none; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; line-height: 1.4; border: 1px solid transparent; }
+    .banner.show { display: flex; align-items: flex-start; gap: 10px; }
+    .banner.error { background: var(--danger-dim); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
+    .banner.info { background: var(--accent-dim); border-color: rgba(34, 197, 94, 0.35); color: #86efac; }
+    .banner svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; }
+
+    #loadingOverlay {
+        position: fixed; inset: 0; background: rgba(11, 15, 20, 0.94); display: none;
+        align-items: center; justify-content: center; z-index: 1000; padding: 24px;
+    }
+    #loadingOverlay.show { display: flex; }
+    .overlay-card { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 18px; }
+    .spinner { width: 56px; height: 56px; border-radius: 50%; border: 4px solid var(--border-color); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .overlay-title { font-size: 17px; font-weight: 700; }
+    .overlay-subtitle { font-size: 13.5px; color: var(--text-secondary); line-height: 1.5; }
+    .overlay-timer { font-size: 12px; color: var(--text-muted); }
+    .overlay-cancel-btn { margin-top: 6px; background: none; border: 1px solid var(--border-color); color: var(--text-secondary); font-size: 13px; padding: 8px 18px; border-radius: 10px; cursor: pointer; }
+    .success-check { width: 56px; height: 56px; border-radius: 50%; background: var(--accent-dim); display: none; align-items: center; justify-content: center; }
+    .success-check.show { display: flex; }
+    .success-check svg { width: 28px; height: 28px; stroke: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <div class="logo-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"></circle>
+            </svg>
+        </div>
+        <h1>Get Connected</h1>
+        <p>Choose a plan and pay instantly with M-Pesa or Airtel Money</p>
+    </div>
+
+    <p><a id="pppoe-renewal" href="/renew/" style="color:var(--text-secondary)">Already have a PPPoE subscription? View your account or renew</a></p>
+    <div id="banner" class="banner"></div>
+
+    <div class="card">
+        <div class="card-title">Select a Package</div>
+        <div id="packagesGrid">
+            <div class="packages-placeholder" id="packagesPlaceholder">Loading available packages…</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-title">Payment Details</div>
+        <div class="field-group">
+            <label class="field-label" for="phoneInput">M-Pesa / Airtel Money Number</label>
+            <div class="phone-input-wrap" id="phoneInputWrap">
+                <span class="phone-prefix">🇰🇪</span>
+                <input type="tel" id="phoneInput" placeholder="07XX XXX XXX or 2547XX XXX XXX" inputmode="numeric" autocomplete="tel" maxlength="13">
+            </div>
+            <div class="field-hint" id="phoneHint">We'll send an STK push to this number.</div>
+        </div>
+        <div style="height: 14px;"></div>
+        <button type="button" class="pay-button" id="payButton" disabled>
+            <span id="payButtonLabel">Select a package to continue</span>
+        </button>
+        <div class="footer-note">By connecting you agree to our fair usage policy. Payments are processed securely.</div>
+    </div>
+</div>
+
+<div id="loadingOverlay">
+    <div class="overlay-card">
+        <div class="spinner" id="overlaySpinner"></div>
+        <div class="success-check" id="overlaySuccessIcon">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        </div>
+        <div class="overlay-title" id="overlayTitle">Check your phone</div>
+        <div class="overlay-subtitle" id="overlaySubtitle">Enter your M-Pesa PIN on the prompt sent to your phone to complete payment.</div>
+        <div class="overlay-timer" id="overlayTimer"></div>
+        <button type="button" class="overlay-cancel-btn" id="overlayCancelBtn">Cancel</button>
+    </div>
+</div>
+
+<form name="mikrotikLoginForm" id="mikrotikLoginForm" action="$(link-login-only)" method="post" style="display:none;">
+    <input type="hidden" name="username" id="mtUsername" value="">
+    <input type="hidden" name="password" id="mtPassword" value="">
+    <input type="hidden" name="dst" value="$(link-orig)">
+    <input type="hidden" name="popup" value="true">
+</form>
+
+<script>
+(function () {
+    'use strict';
+
+    var renewalLink=document.getElementById('pppoe-renewal'), renewalIsp=new URLSearchParams(window.location.search).get('isp');
+    if(renewalIsp)renewalLink.href='/renew/?isp='+encodeURIComponent(renewalIsp);
+    var CONFIG = {
+        API_BASE_URL: '/api',
+        POLL_INTERVAL_MS: 3000,
+        POLL_TIMEOUT_MS: 120000,
+        REQUEST_TIMEOUT_MS: 15000
+    };
+
+    var state = {
+        selectedPlanId: null,
+        selectedPlanPrice: null,
+        checkoutRequestId: null,
+        pollIntervalHandle: null,
+        pollStartedAt: null,
+        isSubmitting: false
+    };
+
+    var el = {
+        banner: document.getElementById('banner'),
+        packagesGrid: document.getElementById('packagesGrid'),
+        packagesPlaceholder: document.getElementById('packagesPlaceholder'),
+        phoneInput: document.getElementById('phoneInput'),
+        phoneInputWrap: document.getElementById('phoneInputWrap'),
+        phoneHint: document.getElementById('phoneHint'),
+        payButton: document.getElementById('payButton'),
+        payButtonLabel: document.getElementById('payButtonLabel'),
+        loadingOverlay: document.getElementById('loadingOverlay'),
+        overlaySpinner: document.getElementById('overlaySpinner'),
+        overlaySuccessIcon: document.getElementById('overlaySuccessIcon'),
+        overlayTitle: document.getElementById('overlayTitle'),
+        overlaySubtitle: document.getElementById('overlaySubtitle'),
+        overlayTimer: document.getElementById('overlayTimer'),
+        overlayCancelBtn: document.getElementById('overlayCancelBtn'),
+        mtUsername: document.getElementById('mtUsername'),
+        mtPassword: document.getElementById('mtPassword'),
+        mikrotikLoginForm: document.getElementById('mikrotikLoginForm')
+    };
+
+    function fetchWithTimeout(url, options, timeoutMs) {
+        options = options || {};
+        var ispSlug = new URLSearchParams(window.location.search).get('isp');
+        if (ispSlug) options.headers = Object.assign({}, options.headers || {}, { 'X-ISP-Slug': ispSlug });
+        timeoutMs = timeoutMs || CONFIG.REQUEST_TIMEOUT_MS;
+        var controller = ('AbortController' in window) ? new AbortController() : null;
+        if (controller) options.signal = controller.signal;
+        var timeoutId = setTimeout(function () { if (controller) controller.abort(); }, timeoutMs);
+        return fetch(url, options).finally(function () { clearTimeout(timeoutId); });
+    }
+
+    function showBanner(message, type) {
+        el.banner.textContent = '';
+        var icon = document.createElement('span');
+        icon.style.fontSize = '16px';
+        icon.textContent = type === 'error' ? '⚠️' : 'ℹ️';
+        var textSpan = document.createElement('span');
+        textSpan.textContent = message;
+        el.banner.appendChild(icon);
+        el.banner.appendChild(textSpan);
+        el.banner.className = 'banner show ' + (type === 'error' ? 'error' : 'info');
+    }
+
+    function hideBanner() { el.banner.className = 'banner'; el.banner.textContent = ''; }
+
+    function formatKes(amount) { return 'KES ' + Number(amount).toLocaleString('en-KE', { minimumFractionDigits: 0 }); }
+
+    function normalizeKenyanPhone(raw) {
+        var phone = String(raw || '').trim().replace(/\s+/g, '').replace(/-/g, '');
+        if (phone.indexOf('+') === 0) phone = phone.slice(1);
+        if (phone.length === 10 && phone.charAt(0) === '0') phone = '254' + phone.slice(1);
+        else if (phone.length === 9 && (phone.charAt(0) === '7' || phone.charAt(0) === '1')) phone = '254' + phone;
+        var isValid = /^(2547|2541)[0-9]{8}$/.test(phone);
+        return { normalized: phone, isValid: isValid };
+    }
+
+    function setPayButtonState() {
+        var phoneCheck = normalizeKenyanPhone(el.phoneInput.value);
+        var canSubmit = state.selectedPlanId !== null && phoneCheck.isValid && !state.isSubmitting;
+        el.payButton.disabled = !canSubmit;
+        if (state.isSubmitting) el.payButtonLabel.textContent = 'Processing…';
+        else if (state.selectedPlanId === null) el.payButtonLabel.textContent = 'Select a package to continue';
+        else if (!phoneCheck.isValid) el.payButtonLabel.textContent = 'Enter a valid phone number';
+        else el.payButtonLabel.textContent = 'Pay ' + formatKes(state.selectedPlanPrice) + ' and Connect';
+    }
+
+    function renderPackages(packages) {
+        el.packagesGrid.innerHTML = '';
+        if (!packages || packages.length === 0) {
+            el.packagesGrid.innerHTML = '<div class="packages-placeholder">No packages are currently available. Please check back shortly.</div>';
+            return;
+        }
+        packages.forEach(function (pkg) {
+            var option = document.createElement('div');
+            option.className = 'package-option';
+            option.setAttribute('data-plan-id', pkg.id);
+            option.setAttribute('role', 'button');
+            option.setAttribute('tabindex', '0');
+            var speedLabel = pkg.speed_limit_up_down ? (pkg.speed_limit_up_down + ' Mbps') : '';
+            var durationLabel = formatDuration(pkg.session_duration_mins);
+            var metaParts = [durationLabel];
+            if (speedLabel) metaParts.push(speedLabel);
+            option.innerHTML =
+                '<div class="pkg-left">' +
+                    '<span class="pkg-name">' + escapeHtml(pkg.plan_name) + '</span>' +
+                    '<span class="pkg-meta">' + escapeHtml(metaParts.join(' • ')) + '</span>' +
+                '</div>' +
+                '<div style="display:flex; align-items:center; gap:12px;">' +
+                    '<span class="pkg-price">' + formatKes(pkg.price_kes) + '</span>' +
+                    '<span class="radio-dot"></span>' +
+                '</div>';
+            option.addEventListener('click', function () { selectPackage(pkg); });
+            option.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectPackage(pkg); }
+            });
+            el.packagesGrid.appendChild(option);
+        });
+    }
+
+    function selectPackage(pkg) {
+        state.selectedPlanId = pkg.id;
+        state.selectedPlanPrice = pkg.price_kes;
+        var allOptions = el.packagesGrid.querySelectorAll('.package-option');
+        for (var i = 0; i < allOptions.length; i++) {
+            allOptions[i].classList.toggle('selected', allOptions[i].getAttribute('data-plan-id') === String(pkg.id));
+        }
+        hideBanner();
+        setPayButtonState();
+    }
+
+    function formatDuration(mins) {
+        mins = Number(mins);
+        if (mins < 60) return mins + ' min';
+        if (mins < 1440) { var hrs = Math.round(mins / 60); return hrs + (hrs === 1 ? ' hour' : ' hours'); }
+        var days = Math.round(mins / 1440);
+        return days + (days === 1 ? ' day' : ' days');
+    }
+
+    function escapeHtml(str) {
+        var div = document.createElement('div');
+        div.textContent = String(str == null ? '' : str);
+        return div.innerHTML;
+    }
+
+    function loadPackages() {
+        el.packagesPlaceholder.textContent = 'Loading available packages…';
+        fetchWithTimeout(CONFIG.API_BASE_URL + '/packages', { method: 'GET' })
+            .then(function (response) {
+                if (!response.ok) throw new Error('Server responded with status ' + response.status);
+                return response.json();
+            })
+            .then(function (data) {
+                var packages = Array.isArray(data) ? data : (data.packages || data.data || []);
+                renderPackages(packages);
+            })
+            .catch(function (err) {
+                console.error('[PACKAGES] Failed to load:', err);
+                el.packagesGrid.innerHTML =
+                    '<div class="packages-error">Could not load packages. Please check your connection and try again.' +
+                    '<br><button type="button" class="retry-btn" id="retryPackagesBtn">Retry</button></div>';
+                var retryBtn = document.getElementById('retryPackagesBtn');
+                if (retryBtn) retryBtn.addEventListener('click', loadPackages);
+            });
+    }
+
+    el.phoneInput.addEventListener('focus', function () { el.phoneInputWrap.classList.add('focused'); });
+    el.phoneInput.addEventListener('blur', function () { el.phoneInputWrap.classList.remove('focused'); validatePhoneUi(); });
+    el.phoneInput.addEventListener('input', function () {
+        el.phoneInput.value = el.phoneInput.value.replace(/[^\d+]/g, '');
+        validatePhoneUi();
+        setPayButtonState();
+    });
+
+    function validatePhoneUi() {
+        var value = el.phoneInput.value.trim();
+        if (value.length === 0) {
+            el.phoneInputWrap.classList.remove('invalid');
+            el.phoneHint.textContent = "We'll send an STK push to this number.";
+            el.phoneHint.classList.remove('error');
+            return;
+        }
+        var check = normalizeKenyanPhone(value);
+        if (check.isValid) {
+            el.phoneInputWrap.classList.remove('invalid');
+            el.phoneHint.textContent = 'STK push will be sent to ' + check.normalized;
+            el.phoneHint.classList.remove('error');
+        } else {
+            el.phoneInputWrap.classList.add('invalid');
+            el.phoneHint.textContent = 'Enter a valid Safaricom or Airtel number (07XX / 01XX / 254XX).';
+            el.phoneHint.classList.add('error');
+        }
+    }
+
+    el.payButton.addEventListener('click', function () {
+        if (state.isSubmitting) return;
+        var phoneCheck = normalizeKenyanPhone(el.phoneInput.value);
+        if (!state.selectedPlanId || !phoneCheck.isValid) { setPayButtonState(); return; }
+        hideBanner();
+        initiatePayment(state.selectedPlanId, phoneCheck.normalized);
+    });
+
+    function initiatePayment(planId, phone) {
+        state.isSubmitting = true;
+        setPayButtonState();
+        showOverlay('pending', 'Sending payment request…', 'Please wait while we contact your mobile money provider.');
+
+        fetchWithTimeout(CONFIG.API_BASE_URL + '/payments/initiate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plan_id: planId, phone: phone })
+        })
+            .then(function (response) {
+                return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+            })
+            .then(function (result) {
+                if (!result.ok || !result.data || !result.data.checkout_request_id) {
+                    throw new Error((result.data && result.data.error) || 'Failed to initiate payment. Please try again.');
+                }
+                state.checkoutRequestId = result.data.checkout_request_id;
+                showOverlay('pending', 'Check your phone', 'Enter your M-Pesa or Airtel Money PIN on the prompt sent to ' + phone + ' to complete payment.');
+                startPolling(state.checkoutRequestId);
+            })
+            .catch(function (err) {
+                console.error('[PAYMENT] Initiation failed:', err);
+                hideOverlay();
+                state.isSubmitting = false;
+                setPayButtonState();
+                var isNetworkError = err.name === 'AbortError' || err instanceof TypeError;
+                showBanner(isNetworkError ? 'Connection issue — please check your network and try again.' : err.message, 'error');
+            });
+    }
+
+    function startPolling(checkoutRequestId) {
+        state.pollStartedAt = Date.now();
+        clearInterval(state.pollIntervalHandle);
+        updatePollTimerLabel();
+        state.pollIntervalHandle = setInterval(function () {
+            var elapsed = Date.now() - state.pollStartedAt;
+            if (elapsed >= CONFIG.POLL_TIMEOUT_MS) { stopPolling(); handlePollTimeout(); return; }
+            updatePollTimerLabel();
+            checkTransactionStatus(checkoutRequestId);
+        }, CONFIG.POLL_INTERVAL_MS);
+        checkTransactionStatus(checkoutRequestId);
+    }
+
+    function stopPolling() { clearInterval(state.pollIntervalHandle); state.pollIntervalHandle = null; }
+
+    function updatePollTimerLabel() {
+        var elapsedSec = Math.floor((Date.now() - state.pollStartedAt) / 1000);
+        el.overlayTimer.textContent = 'Waiting for confirmation… (' + elapsedSec + 's)';
+    }
+
+    function checkTransactionStatus(checkoutRequestId) {
+        fetchWithTimeout(CONFIG.API_BASE_URL + '/status/' + encodeURIComponent(checkoutRequestId), { method: 'GET' })
+            .then(function (response) {
+                if (!response.ok) { console.warn('[POLL] Non-OK status response:', response.status); return null; }
+                return response.json();
+            })
+            .then(function (data) {
+                if (!data) return;
+                var status = (data.status || '').toUpperCase();
+                if (status === 'SUCCESS' || status === 'COMPLETED') { stopPolling(); handlePaymentSuccess(data); }
+                else if (status === 'FAILED' || status === 'CANCELLED' || status === 'TIMEOUT' || status === 'REVERSED') { stopPolling(); handlePaymentRejected(status); }
+            })
+            .catch(function (err) { console.warn('[POLL] Status check request failed (will retry):', err.message); });
+    }
+
+    function handlePollTimeout() {
+        hideOverlay();
+        state.isSubmitting = false;
+        setPayButtonState();
+        showBanner('We could not confirm your payment in time. If money was deducted, it will be refunded automatically. Please try again.', 'error');
+    }
+
+    function handlePaymentRejected(status) {
+        hideOverlay();
+        state.isSubmitting = false;
+        setPayButtonState();
+        var messages = {
+            FAILED: 'Payment failed. Please check your balance and try again.',
+            CANCELLED: 'Payment was cancelled. Please try again when ready.',
+            TIMEOUT: 'The payment prompt timed out. Please try again.',
+            REVERSED: 'This payment was reversed. Please contact support if you were charged.'
+        };
+        showBanner(messages[status] || 'Payment could not be completed. Please try again.', 'error');
+    }
+
+    function handlePaymentSuccess(data) {
+        var username = data.username;
+        var password = data.password;
+        if (!username || !password) {
+            hideOverlay();
+            state.isSubmitting = false;
+            setPayButtonState();
+            showBanner('Payment confirmed, but your access code was not returned. Please contact support with this reference: ' + state.checkoutRequestId, 'error');
+            return;
+        }
+        showOverlay('success', 'Payment confirmed!', 'Connecting you to the internet…');
+        setTimeout(function () { submitMikrotikLogin(username, password); }, 1200);
+    }
+
+    function submitMikrotikLogin(username, password) {
+        el.mtUsername.value = username;
+        el.mtPassword.value = password;
+        el.mikrotikLoginForm.submit();
+    }
+
+    function showOverlay(mode, title, subtitle) {
+        el.overlayTitle.textContent = title;
+        el.overlaySubtitle.textContent = subtitle;
+        if (mode === 'success') {
+            el.overlaySpinner.style.display = 'none';
+            el.overlaySuccessIcon.classList.add('show');
+            el.overlayTimer.textContent = '';
+            el.overlayCancelBtn.style.display = 'none';
+        } else {
+            el.overlaySpinner.style.display = 'block';
+            el.overlaySuccessIcon.classList.remove('show');
+            el.overlayCancelBtn.style.display = 'inline-block';
+        }
+        el.loadingOverlay.classList.add('show');
+    }
+
+    function hideOverlay() {
+        el.loadingOverlay.classList.remove('show');
+        el.overlaySpinner.style.display = 'block';
+        el.overlaySuccessIcon.classList.remove('show');
+    }
+
+    el.overlayCancelBtn.addEventListener('click', function () {
+        stopPolling();
+        hideOverlay();
+        state.isSubmitting = false;
+        setPayButtonState();
+        showBanner('Payment cancelled. You can select a package and try again anytime.', 'info');
+    });
+
+    loadPackages();
+    setPayButtonState();
+})();
+</script>
+
+</body>
+</html>

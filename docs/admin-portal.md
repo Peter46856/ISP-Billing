@@ -1,0 +1,41 @@
+# Administrator portal
+
+Open **http://127.0.0.1:4000/admin/** while the project server is running. No separate frontend process or dependency installation is needed. Software owners now sign in separately at /platform/; see multi-isp.md for database-backed accounts and ISP onboarding. Use 127.0.0.1 rather than localhost on this computer: another IPv6 listener may occupy localhost:4000.
+
+In multi-ISP mode, each admin chooses a username/password using a one-time invitation. The software owner runs `npm run setup:owner` and opens the private setup link. ISP admins receive invitation links from the owner portal. No account credentials need to be entered into source code or .env. See multi-isp.md for complete enrollment and recovery instructions. Legacy single-ISP mode alone uses environment-based credentials.
+
+## Included workflows
+
+- Overview shows loaded subscriber counts, active plans and payment exceptions. Bounded results are labelled; these are not global revenue or availability metrics.
+- Subscribers: page through contacts, create a subscriber, open services, and add a draft service using an active plan.
+- Service plans: list and create active plans with price, upload/download rate and duration.
+- Invoices & receipts: select a subscriber, issue an immutable invoice, record confirmed cash, associate an eligible successful unvouchered transaction, allocate partial/full payment, and inspect allocation history and balances.
+- Payments: page through transaction outcomes.
+- Network: read registered router inventory and RADIUS accounting state.
+- Payment exceptions: read latest REVIEW events. Resolution remains in the existing audited API workflow.
+
+The billing selector loads up to 200 subscribers; invoice, receipt and allocation lists show the latest 200 records. Subscriber/payment directory pages load 50 at a time. Larger billing directories, search and expanded history navigation are subsequent improvements. Network configuration/activation, gateway settings, exception resolution, plan editing, reversal operations and user/RBAC management are not exposed by this initial portal.
+
+## Financial actions
+
+Forms use the existing admin APIs and their validation, audit and transaction rules. Issued invoices, captured receipts and allocations are immutable. Verify details before submitting. Subtotals and allocated amounts are strings in KES minor units; rates are explicit basis points. The UI does not choose a tax rate or create fiscal invoices. Cash capture records cash already received, not an electronic collection.
+
+Invoice and allocation forms generate one request key when opened and retain it for retries in the same form. After an uncertain network result, retry the unchanged form before starting another operation. Cash capture is identified by its unique cashbook reference. Check resulting records before abandoning a form after an uncertain result. Voucher-funded payments cannot fund invoices again. See payment-allocation.md and invoicing.md for accounting constraints and reversal limitations.
+
+## Sessions and security
+
+Tokens are held in memory only. Refreshing, closing the page or signing out clears the local session; no token is persisted in localStorage, sessionStorage or cookies. API 401 responses return to login. Signing out does not revoke an already issued JWT elsewhere; the existing API token lifetime still applies. Multi-ISP accounts now have Super Admin and ISP Admin roles; see multi-isp.md. Granular ISP staff permissions remain future work.
+
+All requests go to the same origin. Record text is rendered through textContent rather than injected HTML. Admin API responses and the portal document are marked no-store by the updated server. Existing authentication and rate limits remain in force. Static files contain no credentials. Login forms support password managers and keyboard use. The layout supports mobile widths and table scrolling.
+
+## Local verification
+
+Browser smoke checks used a temporary server on loopback port 14002 with process-only test credentials and embedded workers disabled. These did not change the real .env credentials or create customer, invoice or receipt records. Checks covered sign-in, all seven views, opening subscriber/plan forms, sign-out and an initial mobile layout review. A narrow-screen overflow was corrected in CSS; the final visual recheck was blocked when the browser session became unavailable. Financial form submissions were not exercised in the browser against real records. Refresh clears the in-memory token by design; browser reload verification remains outstanding. Existing backend unit tests cover the financial API rules; local UI smoke checks do not prove production router or payment gateway behavior.
+
+Restart the existing server after upgrading server.js to activate the absolute static path and cache-control changes. The public subscriber portal remains at /login.html.
+
+
+ISP router and gateway setup is now available in the portal. See [ISP setup](isp-setup.md) for the current controls and operational limits. Earlier inventory-only descriptions are superseded by this setup workflow.
+
+
+Permanent PayBill accounts, subscriber renewal, and opt-in PPPoE billing policies are described in [subscriber renewal](subscriber-renewal.md). Configure provider callbacks and restricted router networking before enabling them.

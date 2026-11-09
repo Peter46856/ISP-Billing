@@ -1,0 +1,10 @@
+'use strict';
+const express = require('express');
+const { radiusBridgeAuth } = require('../middleware/radiusBridgeAuth');
+const { authorize, accounting, admit } = require('../controllers/radiusController');
+const router = express.Router({ mergeParams: true });
+router.use(require('../middleware/tenantScope').resolveTenant, radiusBridgeAuth, express.urlencoded({ extended: false, limit: '8kb' }));
+router.post('/authorize', authorize);
+router.post('/admit', admit);
+router.post('/accounting', accounting);
+module.exports = router;

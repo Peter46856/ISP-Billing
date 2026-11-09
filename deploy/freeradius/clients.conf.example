@@ -1,0 +1,10 @@
+# Append to your FreeRADIUS clients configuration after replacing these examples.
+# One explicit client/source IP and a different strong secret for each NAS.
+# This RADIUS secret is independent of the HTTP bridge token and RouterOS API password.
+client billing_lab_nas {
+    ipaddr = 192.0.2.10
+    secret = REPLACE_WITH_A_UNIQUE_RANDOM_RADIUS_SECRET
+    require_message_authenticator = yes
+    nas_type = mikrotik
+    virtual_server = billing
+}

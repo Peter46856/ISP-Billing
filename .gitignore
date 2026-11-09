@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Environment and secrets - never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local database dumps, backups and generated artifacts
+*.dump
+*.sql.gz
+backups/
+artifacts/
+local-db/
+*.log
+
+# Test and coverage output
+coverage/
+.nyc_output/
+
+# Editor / OS noise
+.idea/
+.DS_Store
+Thumbs.db
+
+# Temporary files
+tmp/
+temp/

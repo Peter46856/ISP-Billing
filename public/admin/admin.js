@@ -1,0 +1,355 @@
+/* eslint-env browser */
+'use strict';
+(() => {
+    const $ = id => document.getElementById(id);
+    const platformMode = window.location.pathname.startsWith('/platform');
+    let token = '', view = 'overview', epoch = 0, offset = 0, subscriberId = '', selectedTenantId = '';
+    let saving = false;
+    const invitationLinks = new Map();
+    const titles = { overview: platformMode ? 'Platform overview' : 'Operations overview', tenants: 'ISP tenants', 'network-visibility': 'Network visibility', users: 'Administrator accounts', packages: 'Software packages', 'platform-billing': 'ISP billing', notifications: 'Notifications', collection: 'M-Pesa collection', acs: 'TR-069 / ACS', subscribers: 'Subscribers', plans: 'Service plans', billing: 'Invoices & receipts', transactions: 'Payments', network: 'Routers & network', gateways: 'Payment settings', paybill: 'PayBill receipts', subscription: 'Software subscription', cpe: 'CPE & TR-069', fraud: 'Fraud review', exceptions: 'Payment exceptions' };
+    const el = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
+    const money = value => {
+        const n = BigInt(value || '0');
+        return 'KES ' + (n / 100n).toLocaleString('en-KE') + '.' + (n % 100n).toString().padStart(2, '0');
+    };
+    const date = value => value ? String(value).slice(0, 10) : '-';
+    function badge(value) { return el('span', String(value), 'badge' + (/FAILED|ERROR|REVIEW|REVERSED/.test(value) ? ' bad' : /PENDING|DRAFT|PARTIAL|SUSPENDED|UNPAID/.test(value) ? ' warn' : '')); }
+    function button(label, fn, secondary = false) { const b = el('button', label, secondary ? 'secondary' : ''); b.type = 'button'; b.addEventListener('click', fn); return b; }
+    function notice(message, error = false) { $('notice').textContent = message; $('notice').className = error ? 'error' : ''; $('notice').hidden = !message; }
+    function logout(message = '') {
+        token = ''; invitationLinks.clear(); $('invitation-dialog').close(); $('invitation-link').value=''; epoch++; subscriberId = ''; $('workspace').hidden = true; $('login-screen').hidden = false;
+        $('login-error').textContent = message; $('content').replaceChildren(); $('form-dialog').close(); $('fields').replaceChildren(); $('login-form').reset();
+        document.querySelectorAll('a[href^="/login.html"]').forEach(a => { a.href = '/login.html'; });
+        $('login-form').elements.username.focus();
+    }
+    async function api(route, method = 'GET', body) {
+        const issuedToken = token;
+        const response = await fetch((platformMode ? '/api/platform' : '/api/admin') + route, { method, headers: { ...(issuedToken ? { Authorization: 'Bearer ' + issuedToken } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), cache: 'no-store', credentials: 'omit' });
+        let data; try { data = await response.json(); } catch (_err) { throw new Error('The server returned an unexpected response.'); }
+        if (issuedToken && issuedToken !== token) throw new Error('Session changed. Sign in again.');
+        if (response.status === 401 && issuedToken) logout('Your session ended. Please sign in again.');
+        if (!response.ok) throw new Error(data.error || 'Request failed (' + response.status + ').');
+        return data;
+    }
+    function table(columns, rows, empty = 'No records yet.') {
+        const wrap = el('div', undefined, 'table-wrap'), t = el('table'), head = el('thead'), tr = el('tr');
+        columns.forEach(c => { const th = el('th', c[0]); th.scope = 'col'; tr.append(th); }); head.append(tr); t.append(head);
+        const body = el('tbody');
+        if (!rows.length) { const td = el('td', empty, 'empty'); td.colSpan = columns.length; const r = el('tr'); r.append(td); body.append(r); }
+        rows.forEach(row => { const r = el('tr'); columns.forEach(c => { const td = el('td'), value = c[1](row); td.append(value instanceof Node ? value : document.createTextNode(String(value ?? '-'))); r.append(td); }); body.append(r); });
+        t.append(body); wrap.append(t); return wrap;
+    }
+    function panel(title, description, action) { const p = el('section', undefined, 'panel'), h = el('div', undefined, 'section-head'), left = el('div'); left.append(el('h2', title)); if (description) left.append(el('p', description)); h.append(left); if (action) h.append(action); p.append(h); return p; }
+    function pager(count) { const p = el('div', undefined, 'pager'), prev = button('Previous', () => { offset = Math.max(0, offset - 50); load(); }, true), next = button('Next', () => { offset += 50; load(); }, true); prev.disabled = offset === 0; next.disabled = count < 50; p.append(prev, el('span', 'From record ' + (offset + 1)), next); return p; }
+    function field(name, label, type = 'text', options = {}) { return { name, label, type, ...options }; }
+    function showInvitation(result) {
+        invitationLinks.set(result.invitation_id,result);
+        $('invitation-link').value=window.location.origin+'/activate/#'+result.invitation_token;
+        $('invitation-expiry').textContent='Expires: '+new Date(result.expires_at).toLocaleString();
+        $('copy-status').textContent=''; $('invitation-dialog').showModal(); $('invitation-link').focus(); $('invitation-link').select();
+    }
+    function modal(title, help, fields, submit, saveLabel = 'Save', afterSave) {
+        $('form-title').textContent = title; $('form-help').textContent = help; $('fields').replaceChildren(); $('form-error').textContent = ''; $('save').textContent = saveLabel;
+        fields.forEach(f => {
+            const label = el('label', f.label); const input = el(f.type === 'select' ? 'select' : f.type === 'textarea' ? 'textarea' : 'input');
+            input.id = 'field-' + f.name; label.htmlFor = input.id; input.name = f.name; input.required = f.required !== false;
+            if (input.tagName === 'INPUT') input.type = f.type;
+            if (f.options) f.options.forEach(([value, text]) => { const o = el('option', text); o.value = value; input.append(o); });
+            ['min', 'max', 'step', 'maxLength', 'minLength', 'pattern', 'placeholder', 'autocomplete'].forEach(attr => { if (f[attr] !== undefined) input[attr] = f[attr]; });
+            if (f.value !== undefined) input.value = f.value;
+            label.append(input); $('fields').append(label);
+        });
+        $('action-form').onsubmit = async event => {
+            event.preventDefault(); if (saving) return;
+            saving = true; $('save').disabled = true; $('close-dialog').disabled = true; $('form-error').textContent = '';
+            try { const result = await submit(Object.fromEntries(new FormData($('action-form')))); if (result?.invitation_token) invitationLinks.set(result.invitation_id,result); if (token) { $('form-dialog').close(); await (afterSave ? afterSave() : load()); if (!token) return; notice('Saved successfully.'); if (result?.invitation_token) showInvitation(result); } }
+            catch (err) { $('form-error').textContent = err.message + ' If the result is uncertain, retry this same form before starting another operation.'; }
+            finally { saving = false; $('save').disabled = false; $('close-dialog').disabled = false; }
+        };
+        $('form-dialog').showModal();
+    }
+    const reason = () => field('reason', 'Reason / ownership verification', 'textarea', { maxLength: 1000, minLength: 10 });
+    const amount = () => field('amount_minor', 'Amount in KES minor units (10000 = KES 100.00)', 'text', { pattern: '[1-9][0-9]{0,11}', maxLength: 12, placeholder: '10000' });
+    function createSubscriber() { modal('Add subscriber', 'Create a customer contact. A phone number does not establish payment ownership.', [field('external_reference', 'Customer reference', 'text', { maxLength: 100 }), field('display_name', 'Full name', 'text', { maxLength: 200 }), field('phone', 'Kenyan phone number', 'tel'), field('email', 'Email', 'email', { required: false })], data => api('/subscribers', 'POST', { ...data, email: data.email || null })); }
+    function createPlan() { modal('Add service plan', 'The plan becomes available for new purchases immediately.', [field('plan_name', 'Plan name'), field('price_kes', 'Price in KES', 'number', { min: 0, step: '0.01' }), field('speed_limit_up_down', 'Upload / download rate', 'text', { placeholder: '5M/10M', pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?' }), field('session_duration_mins', 'Duration in minutes', 'number', { min: 1, step: 1 }),field('data_cap_bytes','Hotspot data cap in bytes (blank = unlimited)','text',{required:false,pattern:'[0-9]{1,18}',placeholder:'1000000000 = 1 GB'})], d => api('/plans', 'POST', { ...d, data_cap_bytes:d.data_cap_bytes||null, price_kes: Number(d.price_kes), session_duration_mins: Number(d.session_duration_mins), is_active: true })); }
+    function packageForm(row) { modal(row ? 'Edit software package' : 'Create software package', 'Amounts are in minor units: 10000 means KES 100.00. An ISP is charged the base fee plus the active Hotspot and PPPoE client counts captured when its invoice is issued.', [field('name','Package name','text',{value:row?.name||'',maxLength:100}),field('monthly_base_minor','Monthly base fee','number',{value:row?.monthly_base_minor||0,min:0,step:1}),field('hotspot_client_minor','Per active Hotspot client','number',{value:row?.hotspot_client_minor||0,min:0,step:1}),field('pppoe_client_minor','Per active PPPoE client','number',{value:row?.pppoe_client_minor||0,min:0,step:1}),field('grace_days','Grace days','number',{value:row?.grace_days??7,min:0,max:90,step:1}),field('is_active','Available for assignment','select',{options:[['true','Active'],['false','Inactive']]})],d=>api('/subscription-packages'+(row?'/'+row.id:''),row?'PATCH':'POST',{...d,monthly_base_minor:Number(d.monthly_base_minor),hotspot_client_minor:Number(d.hotspot_client_minor),pppoe_client_minor:Number(d.pppoe_client_minor),grace_days:Number(d.grace_days),is_active:d.is_active==='true'})); }
+    async function mapCpe(tenant) { try { const data=await api('/tenants/'+tenant.id+'/acs-services'); if(!data.services.length)return notice('This ISP has no PPPoE services to map to a CPE.',true); modal('Map CPE for '+tenant.name,'The ACS device is verified before it is assigned. A CPE can belong to only one ISP service.',[field('service_id','PPPoE service','select',{options:data.services.map(s=>[s.id,[s.service_reference,s.billing_account,s.display_name].filter(Boolean).join(' — ')])}),field('acs_device_id','GenieACS device ID','text',{maxLength:512,placeholder:'e.g. OUI-ProductClass-Serial'}),field('label','CPE label','text',{maxLength:200,placeholder:'Customer router'}),reason()],d=>api('/acs/devices','POST',{...d,tenant_id:tenant.id})); } catch(err) { notice(err.message,true); } }
+    function routerForm(row) {
+        modal(row ? 'Edit router' : 'Add MikroTik router', 'RouterOS v7 REST over HTTPS with a trusted certificate is required. Saving registers settings; use Test connection separately. Leave an existing password blank to retain it.', [
+            field('name','Router name','text',{value:row?.name||'',maxLength:100}), field('host','IPv4 address or DNS host','text',{value:row?.host||'',placeholder:'router.example.com'}), field('port','HTTPS port','number',{value:row?.port||443,min:1,max:65535,step:1}), field('api_username','Router API username','text',{value:row?.api_username||''}), field('password','Router API password','password',{required:!row,autocomplete:'new-password'}), ...(row?[reason()]:[])
+        ], d=>api('/routers'+(row?'/'+row.id:''),row?'PATCH':'POST',{...d,port:Number(d.port)}));
+    }
+    async function checkConnection(route) {
+        notice('Checking connection…');
+        try { const result=await api(route,'POST',{}); notice(result.reachable ? 'Connection check passed'+(result.identity?': '+result.identity:'.') : result.error,!result.reachable); } catch(err){notice(err.message,true);}
+    }
+    async function networkContent() {
+        const [data,settings]=await Promise.all([api('/routers'),api('/gateways')]);
+        const selected=settings.gateways.find(g=>g.provider_name==='MIKROTIK_ROUTER'&&g.is_active)?.configuration.nas_id;
+        const p=panel('MikroTik routers','Register multiple PPPoE routers. Hotspot provisioning currently uses one selected default router per ISP.',button('Add router',()=>routerForm()));
+        p.append(table([['Name',r=>r.name],['HTTPS address',r=>r.host+':'+r.port],['Hotspot default',r=>r.id===selected?'Selected':'—'],['RADIUS',r=>r.radius_enabled?'Bound to '+r.radius_source_ip:'Not bound'],['Actions',r=>{
+            const a=el('div',undefined,'actions');a.append(button('Edit',()=>routerForm(r),true),button('Test connection',()=>checkConnection('/routers/'+r.id+'/test'),true),button('Use for Hotspot',()=>modal('Set default Hotspot router','Future Hotspot provisioning uses this router. Existing sessions are not migrated.',[reason()],d=>api('/routers/'+r.id+'/hotspot','POST',d)),true));
+            if(!r.radius_enabled)a.append(button('Bind RADIUS',()=>modal('Bind RADIUS source','Requires a separately deployed FreeRADIUS bridge. Binding records the NAS source; it does not configure RouterOS or install FreeRADIUS.',[field('source_ip','NAS RADIUS source IPv4 address'),reason()],d=>api('/routers/'+r.id+'/radius','POST',d)),true));return a;
+        }]],data.routers));return p;
+    }
+    function gatewayForm(provider,row,slug) {
+        const mpesa=provider==='MPESA_DARAJA', configuration=row?.configuration||{}, secrets=row?.configured_secrets||{};
+        const secret=(name,label)=>field(name,label+(secrets[name]?' (saved; blank keeps it)':''),'password',{required:!secrets[name],autocomplete:'new-password'});
+        const fields=mpesa?[
+            field('environment','Daraja environment','select',{value:configuration.environment||'sandbox',options:[['sandbox','Sandbox'],['production','Production']]}),field('consumer_key','Consumer key','text',{value:configuration.consumer_key||''}),secret('consumer_secret','Consumer secret'),field('shortcode','Business shortcode','text',{value:configuration.shortcode||'',pattern:'[0-9]{1,20}'}),secret('passkey','STK passkey'),field('callback_url','Public HTTPS callback URL','url',{value:configuration.callback_url||'',placeholder:'https://billing.example.com/webhooks/'+slug+'/mpesa'})
+        ]:[field('base_url','Aggregator API base URL','url',{value:configuration.base_url||''}),secret('api_key','API key'),secret('webhook_secret','Webhook signing secret')];
+        modal(mpesa?'M-Pesa Daraja settings':'Aggregator adapter settings','Credentials belong to this ISP and are encrypted at rest. Blank saved secrets are preserved. Saving does not initiate a payment.'+(mpesa?' Use the public HTTPS callback route for this ISP.':' This is a generic aggregator adapter; confirm the provider implements the existing adapter contract before enabling.'),[...fields,field('is_active','Enabled','select',{value:String(row?.is_active??true),options:[['true','Enabled'],['false','Disabled']]}),reason()],d=>{const {reason,is_active,...credentials}=d;return api('/gateways/'+provider,'PUT',{credentials,is_active:is_active==='true',reason});});
+    }
+    async function gatewayContent() {
+        const [data,me]=await Promise.all([api('/gateways'),api('/me')]);const content=el('div');
+        for(const [provider,label] of [['MPESA_DARAJA','M-Pesa Daraja'],['AIRTEL_MONEY','Aggregator adapter (AIRTEL_MONEY)']]){
+            const row=data.gateways.find(g=>g.provider_name===provider),p=panel(label,'Status: '+(row?(row.is_active?'Enabled':'Disabled'):'Not configured'),button(row?'Edit settings':'Configure',()=>gatewayForm(provider,row,me.tenant?.slug||'default')));
+            p.append(el('p',row?'Saved secrets: '+(Object.keys(row.configured_secrets).filter(k=>row.configured_secrets[k]).join(', ')||'none'):'Add this ISP’s own payment credentials.'));
+            if(mpesaProvider(provider)){
+                const slug=me.tenant?.slug||'default';p.append(el('p','Subscriber renewal portal: '+window.location.origin+'/renew/?isp='+encodeURIComponent(slug)),el('p','Daraja C2B confirmation: https://YOUR-PUBLIC-HOST/webhooks/'+slug+'/mpesa/c2b/confirmation'),el('p','Daraja C2B validation: https://YOUR-PUBLIC-HOST/webhooks/'+slug+'/mpesa/c2b/validation'),el('p','Register these public HTTPS URLs in Daraja. C2B receipt ingestion requires the server and reverse proxy source-IP allowlist; local setup alone cannot receive live payments.'));
+            }
+            if(row){const actions=el('div',undefined,'actions');actions.append(button(row.is_active?'Disable':'Enable',()=>modal('Change payment availability','This changes whether future payments can use this adapter.',[reason()],d=>api('/gateways/'+provider,'PUT',{credentials:{},is_active:!row.is_active,reason:d.reason})),true));if(mpesaProvider(provider)&&row.is_active)actions.append(button('Check OAuth credentials',()=>checkConnection('/gateways/'+provider+'/test'),true));p.append(actions);}content.append(p);
+        }return content;
+    }
+    function mpesaProvider(provider){return provider==='MPESA_DARAJA';}
+    async function serviceDetail(customer,service) {
+        try {
+            const selectedEpoch=epoch,[data,routers,billing]=await Promise.all([api('/services/'+service.id+'/network'),api('/routers'),api('/services/'+service.id+'/billing-policy')]);if(selectedEpoch!==epoch||!token)return;
+            const n=data.network,p=panel(service.service_reference,'Status: '+n.status+' · '+service.access_type,button('Refresh service',()=>serviceDetail(customer,service),true)),actions=el('div',undefined,'actions');
+            p.append(el('p','Permanent billing account: '+service.billing_account));
+            if(service.access_type==='PPPOE'){
+                if(n.nas_id)actions.append(button('Renewal & expiry settings',()=>{
+                    const b=billing.policy||{};
+                    modal('Automatic PPPoE billing','Creates prepaid invoices in calendar-day periods. After the paid period ends, a worker switches to your restricted renewal profile. First configure address-list=billing-renewal and its firewall to permit only DNS and this billing portal. Saving is not a network test.',[
+                        field('enabled','Automatic billing','select',{value:String(b.enabled??false),options:[['false','Disabled'],['true','Enabled']]}),field('cycle_days','Days per billing period','number',{value:b.cycle_days||30,min:1,max:366,step:1}),field('tax_bps','Approved tax rate in basis points','number',{value:b.tax_bps??0,min:0,max:10000,step:1}),field('restricted_profile','Restricted RouterOS PPP profile','text',{value:b.restricted_profile||''}),field('restricted_rate','Restricted upload / download rate','text',{value:b.restricted_rate||'128k/128k',pattern:'[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?'}),field('network_reviewed','I configured and reviewed the restricted pool/firewall','select',{options:[['false','Select after reviewing the router configuration'],['true','Reviewed: only renewal access is permitted']]}),reason()
+                    ],d=>api('/services/'+service.id+'/billing-policy','PUT',{...d,enabled:d.enabled==='true',cycle_days:Number(d.cycle_days),tax_bps:Number(d.tax_bps),network_reviewed:d.network_reviewed==='true'}),'Save billing policy',()=>serviceDetail(customer,service));
+                },true));
+                if(!n.nas_id&&n.status==='DRAFT')actions.append(button('Configure PPPoE',()=>{
+                    if(!routers.routers.length)return notice('Add a router under Routers & network first.',true);
+                    modal('Configure PPPoE','Use an existing RouterOS PPP profile whose rate matches this plan. RADIUS mode also requires a deployed bridge and a bound NAS.',[field('nas_id','Router','select',{options:routers.routers.map(r=>[r.id,r.name])}),field('username','Subscriber PPPoE username'),field('password','Subscriber PPPoE password','password',{autocomplete:'new-password'}),field('profile_name','Existing RouterOS PPP profile'),field('auth_mode','Authentication mode','select',{options:[['LOCAL','Router local PPP secret'],['RADIUS','RADIUS bridge']]}),reason()],d=>api('/services/'+service.id+'/network','POST',d),'Save configuration',()=>serviceDetail(customer,service));
+                }));
+                if(n.nas_id){p.append(el('p','Username: '+n.username+' · Profile: '+n.profile_name+' · Authentication: '+n.auth_mode));
+                    for(const action of ['ACTIVATE','SUSPEND'])if((action==='ACTIVATE'?['DRAFT','SUSPENDED','ERROR']:['ACTIVE','ERROR']).includes(n.status))actions.append(button(action==='ACTIVATE'?'Activate service':'Suspend service',()=>modal('Queue '+action.toLowerCase(),'A worker applies this change to the router. Queued does not mean completed; refresh this service to inspect the job result. Activation clears only the manual hold. An administrative hold or an unpaid invoice stays in force.',[reason()],d=>api('/services/'+service.id+'/network-state','POST',{...d,action}),'Queue change',()=>serviceDetail(customer,service)),true));
+                    if(billing.policy)actions.append(button(billing.policy.admin_disabled?'Clear admin hold':'Administrative hold',()=>modal(billing.policy.admin_disabled?'Clear administrative hold':'Set administrative hold','This hold is separate from the manual suspend button and from an unpaid invoice. Clearing one does not clear the others. Subscriber network workers keep running.',[reason()],d=>api('/services/'+service.id+'/restrictions','PUT',{code:'ADMIN',enabled:!billing.policy.admin_disabled,reason:d.reason}),'Save hold',()=>serviceDetail(customer,service)),true));
+                }
+            }else p.append(el('p','Hotspot purchases use the selected default router and issue vouchers through the payment worker. PPPoE controls do not apply to this service.'));
+            p.append(actions,el('h3','Provisioning jobs (latest 50)'),table([['Operation',r=>r.operation],['Status',r=>badge(r.status)],['Attempts',r=>r.attempts],['Last error',r=>r.last_error||'—']],data.jobs));
+            if(n.auth_mode==='RADIUS'){
+                const sessions=await api('/services/'+service.id+'/sessions');if(selectedEpoch!==epoch||!token)return;
+                actions.append(button('Concurrent login limit',()=>modal('RADIUS session limit','This changes admission of future logins. It does not disconnect existing sessions.',[field('max_sessions','Maximum concurrent sessions','number',{value:n.max_sessions||1,min:1,max:16,step:1}),reason()],d=>api('/services/'+service.id+'/radius-policy','PUT',{...d,max_sessions:Number(d.max_sessions)}),'Save policy',()=>serviceDetail(customer,service)),true));
+                p.append(el('h3','RADIUS accounting sessions (latest 100)'),table([['Username',r=>r.username],['IP address',r=>r.framed_ip||'—'],['State',r=>r.stopped_at?'Closed':r.stale?'Stale — verify router':'Open'],['Last event',r=>r.last_event_at?new Date(r.last_event_at).toLocaleString():'—'],['Bytes in / out',r=>r.input_bytes+' / '+r.output_bytes]],sessions.sessions));
+            }
+            $('content').replaceChildren(button('Back to subscriber',()=>subscriberDetail(customer),true),p);
+        }catch(err){notice(err.message,true);}
+    }
+    async function subscriberDetail(row) {
+        try {
+            const session = token, selectedEpoch = epoch, data = await api('/subscribers/' + row.id), plans = await api('/plans');
+            if (!token || token !== session || selectedEpoch !== epoch) return;
+            const container = panel(row.display_name, 'Customer reference: ' + row.external_reference, button('Add service', () => {
+                const active = plans.plans.filter(p => p.is_active);
+                if (!active.length) return notice('Create an active service plan first.', true);
+                modal('Add service', 'New services begin as drafts. Network activation is a separate operation.', [field('service_reference', 'Service reference'), field('access_type', 'Access type', 'select', { options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }), field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name]) })], d => api('/subscribers/' + row.id + '/services', 'POST', { ...d, plan_id: Number(d.plan_id) }));
+            }));
+            container.append(table([['Service', r => r.service_reference], ['Access', r => r.access_type], ['Status', r => badge(r.status)], ['Billing account', r => r.billing_account], ['Manage', r => button('Manage service',()=>serviceDetail(row,r),true)]], data.services, 'No services yet. Add a service to begin billing.'));
+            $('content').replaceChildren(button('Back to subscribers', () => load(), true), container);
+        } catch (err) { notice(err.message, true); }
+    }
+    async function billing(currentEpoch) {
+        const data = await api('/subscribers?limit=200'); if (currentEpoch !== epoch) return;
+        const p = panel('Subscriber billing', 'Choose a subscriber to view invoices and available receipts. Showing up to 200 contacts.');
+        const label = el('label', 'Subscriber'), select = el('select'); select.id = 'billing-subscriber'; label.htmlFor = select.id; const blank = el('option', 'Choose a subscriber'); blank.value = ''; select.append(blank);
+        data.subscribers.forEach(r => { const o = el('option', r.display_name + ' (' + r.external_reference + ')'); o.value = r.id; select.append(o); });
+        select.value = subscriberId; label.append(select); p.append(label); $('content').replaceChildren(p); const details = el('div'); p.append(details);
+        let selectionVersion = 0;
+        const update = async () => {
+            const selection = ++selectionVersion; subscriberId = select.value; details.replaceChildren(); if (!subscriberId) return;
+            const chosen = subscriberId;
+            try {
+                const [customer, invoices, receipts] = await Promise.all([api('/subscribers/' + chosen), api('/subscribers/' + chosen + '/invoices?limit=200'), api('/subscribers/' + chosen + '/receipts?limit=200')]);
+                if (currentEpoch !== epoch || selection !== selectionVersion) return;
+                const actions = el('div', undefined, 'actions');
+                actions.append(button('Issue invoice', () => {
+                    if (!customer.services.length) return notice('Add a service for this subscriber first.', true);
+                    const request_key = crypto.randomUUID();
+                    modal('Issue invoice', 'Issued invoices cannot be edited. Verify the service, dates and approved tax rate before issuing.', [field('service_id', 'Service', 'select', { options: customer.services.map(s => [s.id, s.service_reference]) }), field('description', 'Description', 'text', { maxLength: 500 }), field('period_start', 'Period start (inclusive)', 'date'), field('period_end', 'Period end (exclusive)', 'date'), field('due_date', 'Due date', 'date'), field('subtotal_minor', 'Subtotal in KES minor units', 'text', { pattern: '[1-9][0-9]{0,11}' }), field('tax_bps', 'Approved tax rate in basis points (0 = no tax)', 'number', { min: 0, max: 10000, step: 1 })], d => api('/invoices', 'POST', { ...d, tax_bps: Number(d.tax_bps), request_key }), 'Issue invoice');
+                }), button('Record cash receipt', () => {
+                    modal('Record cash receipt', 'Record only cash already received. Use the unique cashbook reference. Receipts cannot be edited or reassigned.', [field('external_reference', 'Unique cashbook reference', 'text', { pattern: '[A-Za-z0-9._:-]{1,100}' }), amount(), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'CASH_MANUAL' }), 'Confirm cash received');
+                }, true), button('Associate transaction', () => {
+                    modal('Associate confirmed transaction', 'Only SUCCESS transactions without Hotspot vouchers qualify. Verify subscriber ownership independently of the payer phone.', [field('transaction_id', 'Transaction ID'), field('external_reference', 'Exact checkout reference'), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'TRANSACTION' }));
+                }, true));
+                details.append(actions, el('h3', 'Invoices (latest 200)'));
+                details.append(table([['Invoice', r => '#' + r.invoice_number], ['Period', r => date(r.period_start) + ' to ' + date(r.period_end)], ['Due', r => date(r.due_date)], ['Total', r => money(r.total_minor)], ['Outstanding', r => money(r.outstanding_minor)], ['Status', r => badge(r.payment_status)], ['Action', r => {
+                    const group = el('div'); const pay = button('Allocate payment', () => {
+                        const available = receipts.receipts.filter(x => BigInt(x.unallocated_minor) > 0n);
+                        if (!available.length) return notice('Record an eligible receipt with available funds first.', true);
+                        const request_key = crypto.randomUUID();
+                        modal('Allocate payment to invoice #' + r.invoice_number, 'Outstanding: ' + money(r.outstanding_minor) + '. Confirm the amount before saving. Allocations cannot be edited.', [field('receipt_id', 'Receipt', 'select', { options: available.map(x => [x.id, x.external_reference + ' - available ' + money(x.unallocated_minor)]) }), amount(), reason()], d => api('/invoices/' + r.id + '/allocations', 'POST', { ...d, request_key }), 'Allocate payment');
+                    }, true); pay.disabled = BigInt(r.outstanding_minor) === 0n; group.append(pay, button('History', async () => {
+                        try { const history = await api('/invoices/' + r.id + '/allocations?limit=200'); if (currentEpoch !== epoch) return;
+                            const section = panel('Invoice #' + r.invoice_number + ' allocations', 'Latest 200 entries'); section.append(table([['Receipt ID', x => el('code', x.receipt_id)], ['Amount', x => money(x.amount_minor)], ['Recorded', x => date(x.created_at)], ['Reason', x => x.reason]], history.allocations)); details.append(section); section.scrollIntoView({ block: 'nearest' });
+                        } catch (err) { notice(err.message, true); }
+                    }, true)); return group;
+                }]], invoices.invoices, 'No invoices yet. Issue the first invoice for this subscriber.'));
+                details.append(el('h3', 'Receipts (latest 200)'), table([['Reference', r => r.external_reference], ['Source', r => r.source], ['Received', r => money(r.amount_minor)], ['Available', r => money(r.unallocated_minor)], ['Date', r => date(r.created_at)]], receipts.receipts, 'No receipts recorded.'));
+            } catch (err) { if (currentEpoch === epoch) notice(err.message, true); }
+        };
+        select.addEventListener('change', update); await update();
+    }
+    async function load() {
+        if (!token) return;
+        const currentEpoch = ++epoch; notice(''); $('page-title').textContent = titles[view]; $('content').setAttribute('aria-busy', 'true');
+        document.querySelectorAll('[data-view]').forEach(b => { if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+        $('content').replaceChildren(el('p', 'Loading records...', 'muted'));
+        try {
+            if (platformMode) { const content = await platformContent(); if (currentEpoch === epoch) $('content').replaceChildren(content); return; }
+            if (view === 'billing') { await billing(currentEpoch); return; }
+            let content;
+            if (view === 'overview') {
+                const [subs, plans, events] = await Promise.all([api('/subscribers?limit=200'), api('/plans'), api('/payment-events')]);
+                content = el('div'); const stats = el('div', undefined, 'stats');
+                [[subs.subscribers.length, 'Subscribers loaded (up to 200)'], [plans.plans.filter(p => p.is_active).length, 'Active service plans'], [events.events.length, 'Review events (latest 100)']].forEach(([n, text]) => { const stat = el('div', undefined, 'stat'); stat.append(el('strong', n), el('span', text)); stats.append(stat); });
+                const p = panel('Start with a subscriber', 'Add a contact, create a service, then issue an invoice and record its payment.', button('Add subscriber', createSubscriber));
+                p.append(el('p', 'Network activation and payment processing depend on your configured router, gateway and workers. This page does not infer their readiness.', 'muted'));
+                const setup=await api('/setup-status'),checklist=panel('ISP setup','Saved configuration checklist. Connectivity must be checked separately.');
+                [[setup.routers>0,'Register a router','network'],[setup.active_gateways.includes('MIKROTIK_ROUTER'),'Select the default Hotspot router','network'],[setup.active_gateways.some(g=>['MPESA_DARAJA','AIRTEL_MONEY'].includes(g)),'Configure payment credentials','gateways'],[setup.active_plans>0,'Create an active service plan','plans']].forEach(([done,label,target])=>checklist.append(button((done?'✓ ':'○ ')+label,()=>{view=target;load();},true)));
+                checklist.append(el('p',setup.embedded_workers?'Embedded workers enabled. Check individual jobs for results.':'Embedded workers are disabled. Separate worker processes must be running to process payments and provisioning.'));
+                content.append(stats, checklist, p);
+            } else if (view === 'subscribers') {
+                const data = await api('/subscribers?limit=50&offset=' + offset); content = panel('Customer directory', 'Select a subscriber to see their service records.', button('Add subscriber', createSubscriber));
+                content.append(table([['Reference', r => r.external_reference], ['Name', r => r.display_name], ['Phone', r => r.phone], ['Email', r => r.email || '-'], ['Services', r => button('Open', () => subscriberDetail(r), true)]], data.subscribers, 'No subscribers yet. Add your first customer.'), pager(data.subscribers.length));
+            } else if (view === 'plans') {
+                const data = await api('/plans'); content = panel('Service catalogue', 'Plans define purchase price, bandwidth and access duration.', button('Add plan', createPlan));
+                content.append(table([['Name', r => r.plan_name], ['Price (KES)', r => r.price_kes], ['Rate', r => r.speed_limit_up_down], ['Minutes', r => r.session_duration_mins], ['Hotspot byte cap', r=>r.data_cap_bytes||'Unlimited'], ['Status', r => badge(r.is_active ? 'ACTIVE' : 'INACTIVE')]], data.plans, 'No service plans yet. Add a plan to enable purchases.'));
+            } else if (view === 'subscription') {
+                const data=await api('/platform-subscription'); content=panel('Your software subscription','This is the invoice your ISP owes for use of the billing platform. It is separate from subscriber invoices. A late subscription makes this administrator workspace read-only; it never disconnects your subscribers.');
+                content.append(el('p','Access: '+data.access_state+(data.subscription?.package_name?' · Package: '+data.subscription.package_name:' · No package assigned yet.')+' · Amount due: '+money(data.amount_due_minor)));
+                if(data.notices?.length)content.append(el('p','Recorded dunning notices. Nothing is emailed from this screen.','muted'),table([['Stage',r=>badge(r.stage)],['Invoice',r=>'PL-'+r.invoice_number],['Due',r=>date(r.due_at)],['Recorded',r=>date(r.created_at)]],data.notices));
+                content.append(table([['Invoice',r=>'PL-'+r.invoice_number],['Period',r=>date(r.period_start)+' to '+date(r.period_end)],['Base',r=>money(r.base_minor)],['Hotspot clients',r=>r.hotspot_clients+' × '+money(r.hotspot_rate_minor)],['PPPoE clients',r=>r.pppoe_clients+' × '+money(r.pppoe_rate_minor)],['Total',r=>money(r.total_minor)],['Due',r=>date(r.due_at)],['Status',r=>badge(r.status)]],data.invoices,'No software invoice has been issued yet.')); 
+                if(['OPEN','PARTIAL'].some(r=>r.status==='OPEN'||r.status==='PARTIAL'))content.append(button('Pay with M-Pesa',()=>modal('Pay software subscription','Enter the M-Pesa number that should receive the STK prompt. The exact outstanding invoice amount is used; it cannot be changed in the browser.',[field('phone','M-Pesa number','tel',{placeholder:'0712345678',autocomplete:'tel'})],d=>api('/platform-subscription/payment-intents','POST',d),'Send STK prompt')));
+            } else if (view === 'cpe') {
+                const data=await api('/acs/devices'); content=panel('CPE & TR-069','Your platform owner maps each CPE to one of your PPPoE services. You can refresh its ACS data or request a reboot; commands are recorded and may wait for the CPE to check in.');
+                content.append(table([['CPE',r=>r.label],['Service',r=>el('code',r.service_id)],['Model',r=>[r.manufacturer,r.model].filter(Boolean).join(' ')||'—'],['Last inform',r=>r.last_inform?new Date(r.last_inform).toLocaleString():'—'],['Actions',r=>{const a=el('div',undefined,'actions');for(const action of ['REFRESH','REBOOT'])a.append(button(action==='REFRESH'?'Refresh data':'Request reboot',()=>modal(action==='REFRESH'?'Refresh CPE data':'Request CPE reboot',action==='REFRESH'?'GenieACS will refresh the CPE object now when possible, otherwise at its next inform.':'The CPE will reboot if GenieACS can reach it; otherwise the request remains queued until its next inform.',[reason()],d=>api('/acs/devices/'+r.id+'/actions','POST',{action,reason:d.reason}),action==='REFRESH'?'Refresh data':'Request reboot'),true));return a;}]],data.devices,'No CPE has been mapped to this ISP yet. Ask the platform owner to map it to a PPPoE service.'));
+            } else if (view === 'fraud') {
+                const data=await api('/fraud-alerts');content=panel('Fraud review','These alerts are signals from trusted RADIUS accounting, not automatic disconnections. Review the subscriber and session context before resolving an alert.');
+                content.append(table([['Signal',r=>r.alert_type==='DEVICE_CONCURRENCY'?'Different devices active together':'Same PPPoE IP reported by two services'],['Subscriber',r=>r.display_name],['Service',r=>r.service_reference],['PPPoE user',r=>r.username||'—'],['Observed',r=>new Date(r.created_at).toLocaleString()],['State',r=>badge(r.status)],['Action',r=>r.status==='OPEN'?button('Resolve after review',()=>modal('Resolve fraud signal','This does not disconnect the subscriber or waive a billing balance. Record why this signal is expected or has been handled.',[reason()],d=>api('/fraud-alerts/'+r.id+'/resolve','POST',d),'Resolve alert'),true):(r.resolution_reason||'Resolved')]],data.alerts,'No fraud signals have been recorded. RADIUS must include Calling-Station-Id and Framed-IP-Address for full detection.'));
+            } else if (view === 'transactions') {
+                const data = await api('/transactions?limit=50&offset=' + offset); content = panel('Payment transactions', 'Provider observations and payment outcomes. No automatic financial adjustments are made here.');
+                content.append(table([['Transaction ID', r => el('code', r.id)], ['Provider', r => r.provider], ['Phone', r => r.phone], ['KES', r => r.amount], ['Status', r => badge(r.status)], ['Date', r => date(r.created_at)]], data.transactions), pager(data.transactions.length));
+            } else if (view === 'network') {
+                content = await networkContent();
+            } else if(view==='paybill') {
+                const data=await api('/paybill-payments');content=panel('PayBill confirmations','Latest 100 payments. Account matching never uses the payer phone. Review unmatched references before assigning them.');
+                content.append(table([['Receipt',r=>r.receipt_number],['Account entered',r=>r.account_reference],['Amount',r=>money(r.amount_minor)],['Status',r=>badge(r.status)],['Action',r=>r.status==='REVIEW'?button('Match service',()=>modal('Match PayBill receipt','Verify the payer intended this service account. Matched receipts cannot be reassigned.',[field('billing_account','Permanent service billing account','text',{pattern:'P([0-9]{10}|[A-F0-9]{16})'}),reason()],d=>api('/paybill-payments/'+r.id+'/match','POST',d)),true):'Recorded']],data.payments));
+            } else if (view === 'gateways') {
+                content = await gatewayContent();
+            } else {
+                const data = await api('/payment-events?status=REVIEW'); content = panel('Events requiring review', 'Latest 100 exceptions. Use the reconciliation API workflow to investigate before resolving.');
+                content.append(table([['Event ID', r => el('code', r.id)], ['Provider', r => r.provider], ['Status', r => badge(r.status)], ['Attempts', r => r.attempts], ['Last error', r => r.last_error || '-']], data.events));
+            }
+            if (currentEpoch === epoch) $('content').replaceChildren(content);
+        } catch (err) { if (currentEpoch === epoch) { $('content').replaceChildren(el('p', 'Records could not be loaded. Use Refresh to try again.')); notice(err.message, true); } }
+        finally { if (currentEpoch === epoch) $('content').setAttribute('aria-busy', 'false'); }
+    }
+    async function platformContent() {
+        const [tenants, users, invitations, networks, packages] = await Promise.all([api('/tenants'), api('/users'), api('/invitations'),api('/portal-networks'),api('/subscription-packages')]);
+        if (view === 'users') {
+            const p = panel('Database-backed accounts', 'Each ISP administrator is bound to one tenant. Usernames are unique across the platform.', button('Invite ISP admin', () => {
+                if (!tenants.tenants.length) return notice('Create an ISP first.', true);
+                modal('Invite ISP administrator', 'Generate a one-time link. The administrator chooses their own username and password.', [field('tenant_id', 'ISP', 'select', { options: tenants.tenants.map(t => [t.id, t.name]) })], d => api('/users', 'POST', d), 'Create invitation');
+            }));
+            p.append(table([['Username', r => r.username], ['Role', r => r.role], ['ISP', r => tenants.tenants.find(t => t.id === r.tenant_id)?.name || 'Platform'], ['Status', r => badge(r.is_active ? 'ACTIVE' : 'DISABLED')], ['Account', r => r.role === 'ISP_ADMIN' ? button('Create recovery link', () => modal('Account recovery for ' + r.username, 'The administrator uses the one-time link to choose their own sign-in details. This does not reveal their current password.', [], () => api('/users/' + r.id + '/password', 'POST', {}), 'Create recovery link'), true) : 'Owner account']], users.users));
+            const history=panel('Administrator invitations', 'Invitations are not emailed automatically. Create a link, copy it and send it privately. Showing latest 100.');
+            history.append(table([['ISP',r=>r.tenant_name],['Administrator',r=>r.username||'New administrator'],['Status',r=>badge(r.status)],['Expires',r=>new Date(r.expires_at).toLocaleString()],['Link',r=>{
+                if(!['PENDING','EXPIRED'].includes(r.status))return r.status==='ACCEPTED'?'Account created':'Link cancelled';
+                const actions=el('div',undefined,'actions');
+                if(invitationLinks.has(r.id)&&r.status==='PENDING')actions.append(button('Show / copy link',()=>showInvitation(invitationLinks.get(r.id)),true));
+                actions.append(button('Replace link',()=>modal('Replace invitation for '+r.tenant_name,'The old link will stop working. A fresh one-time link will appear for you to copy and share.',[],()=>api('/invitations/'+r.id+'/replace','POST',{}),'Create replacement link'),true));
+                actions.append(button('Cancel invitation',()=>modal('Cancel invitation','The administrator will no longer be able to use this link.',[],()=>api('/invitations/'+r.id+'/revoke','POST',{}),'Cancel invitation'),true));return actions;
+            }]],invitations.invitations,'No ISP invitations yet. Click Invite ISP admin above.'));
+            p.append(history); return p;
+        }
+        if (view === 'packages') {
+            const p=panel('Software packages','Set the monthly base fee and per-active-client rates that your ISP customers will pay. Use whole Kenyan shillings because M-Pesa STK collection cannot charge cents. Pricing changes affect future invoices only; issued invoices preserve their captured prices.',button('Create package',()=>packageForm()));
+            p.append(table([['Package',r=>r.name],['Monthly base',r=>money(r.monthly_base_minor)],['Hotspot / active client',r=>money(r.hotspot_client_minor)],['PPPoE / active client',r=>money(r.pppoe_client_minor)],['Grace',r=>r.grace_days+' days'],['Status',r=>badge(r.is_active?'ACTIVE':'INACTIVE')],['Action',r=>button('Edit',()=>packageForm(r),true)]],packages.packages,'No packages yet. Create the package you want to lease to ISPs.'));
+            return p;
+        }
+        if (view === 'network-visibility') {
+            if (!tenants.tenants.length) return panel('Network visibility','Onboard an ISP before viewing its subscriber and session health.');
+            if (!tenants.tenants.some(t=>t.id===selectedTenantId)) selectedTenantId=tenants.tenants[0].id;
+            const data=await api('/tenants/'+selectedTenantId+'/network-overview');
+            const p=panel('ISP network visibility','Read-only cross-tenant health visibility for the software owner. It does not provide a subscriber disconnect action.');
+            const label=el('label','ISP workspace'); const select=el('select'); tenants.tenants.forEach(t=>{const option=el('option',t.name);option.value=t.id;if(t.id===selectedTenantId)option.selected=true;select.append(option);});select.addEventListener('change',()=>{selectedTenantId=select.value;load();});label.append(select);p.append(label);
+            const stats=el('div',undefined,'stats');[[data.counts.subscribers,'Registered subscribers'],[data.counts.active_hotspot_vouchers,'Active Hotspot vouchers'],[data.counts.active_pppoe_services,'Active PPPoE services'],[data.counts.live_pppoe_sessions,'Live PPPoE sessions']].forEach(([n,text])=>{const stat=el('div',undefined,'stat');stat.append(el('strong',n),el('span',text));stats.append(stat);});p.append(stats);
+            p.append(el('h3','Current PPPoE sessions'));
+            p.append(table([['Subscriber',r=>r.display_name],['Service',r=>r.service_reference],['PPPoE user',r=>r.username],['IP address',r=>r.framed_ip||'—'],['Router',r=>r.router_name],['Connected',r=>new Date(r.started_at).toLocaleString()],['Last accounting',r=>new Date(r.last_event_at).toLocaleString()]],data.sessions,'No live PPPoE sessions have reported within the last 10 minutes.'));
+            return p;
+        }
+        if (view === 'acs') {
+            const [connection, devices]=await Promise.all([api('/acs/connection'),api('/acs/devices')]);
+            const p=panel('Self-hosted GenieACS','The platform owns the ACS connection. Map each discovered CPE to exactly one ISP PPPoE service; ISP administrators receive only their mapped devices and never the GenieACS credential.',button(connection.connection.is_active?'Edit ACS connection':'Configure GenieACS',()=>modal('Platform GenieACS NBI','Use the HTTPS address of your reverse-proxied GenieACS NBI endpoint. Do not expose the GenieACS UI or NBI directly to ISP administrators.',[field('base_url','GenieACS NBI HTTPS URL','url',{value:connection.connection.base_url||'https://acs.example.com'}),field('username','NBI username','text',{value:connection.connection.username||''}),field('password','NBI password','password',{autocomplete:'new-password'}),field('is_active','Connection status','select',{options:[['true','Active'],['false','Disabled']]})],d=>api('/acs/connection','PUT',{...d,is_active:d.is_active==='true'}))));
+            p.append(el('p',connection.connection.is_active?'ACS connection is active. Test it before mapping CPEs.':'ACS connection is not active. Configure the NBI endpoint before mapping CPEs.'));
+            if(connection.connection.is_active)p.append(button('Test ACS connection',async()=>{const result=await api('/acs/connection/test','POST',{});notice(result.reachable?'GenieACS NBI connection check passed.':result.error,!result.reachable);},true));
+            const assignment=panel('CPE assignment','Only the platform owner can assign an ACS device to an ISP PPPoE service. This is the tenant boundary for remote management.');
+            assignment.append(table([['ISP',r=>r.name],['Action',r=>button('Map CPE',()=>mapCpe(r),true)]],tenants.tenants,'No ISP workspaces yet.'));
+            const inventory=panel('Mapped CPE inventory','Device identity is refreshed from GenieACS when it is first assigned. CPE commands remain tenant-scoped and audited.');
+            inventory.append(table([['ISP',r=>r.tenant_name],['Label',r=>r.label],['ACS device ID',r=>el('code',r.acs_device_id)],['Model',r=>[r.manufacturer,r.model].filter(Boolean).join(' ')||'—'],['Last inform',r=>r.last_inform?new Date(r.last_inform).toLocaleString():'—']],devices.devices,'No CPE devices are mapped yet.'));
+            const content=el('div');content.append(p,assignment,inventory);return content;
+        }
+        if (view === 'collection') {
+            const data=await api('/payment-gateway'); const gateway=data.gateway;
+            const p=panel('Platform M-Pesa collection','This is your own Daraja account for receiving software-subscription payments from ISPs. It is isolated from every ISP’s subscriber-payment credentials.',button(gateway.is_active?'Edit M-Pesa collection':'Configure M-Pesa collection',()=>modal('Platform M-Pesa collection','Use the HTTPS callback URL exactly as shown. The consumer secret and passkey are encrypted at rest and are never returned to this screen after saving.',[field('consumer_key','Consumer key','text',{value:gateway.configuration.consumer_key||''}),field('consumer_secret','Consumer secret','password',{autocomplete:'new-password'}),field('shortcode','PayBill / shortcode','text',{value:gateway.configuration.shortcode||'',pattern:'[0-9]{1,20}'}),field('passkey','STK passkey','password',{autocomplete:'new-password'}),field('callback_url','Daraja callback URL','url',{value:gateway.configuration.callback_url||'https://billing.example.com/webhooks/platform/mpesa'}),field('environment','Daraja environment','select',{options:[['sandbox','Sandbox'],['production','Production']]}),field('is_active','Collection status','select',{options:[['true','Active — ISPs can pay'],['false','Disabled']]})],d=>{const {is_active,...credentials}=d;return api('/payment-gateway','PUT',{is_active:is_active==='true',credentials});})));
+            p.append(el('p',gateway.is_active?'Collection is active. ISP administrators can request an STK prompt only for the exact outstanding platform invoice.':'Collection is not active. Configure a dedicated platform PayBill/STK account before ISPs can pay.'));
+            p.append(el('p','Callback path: /webhooks/platform/mpesa. Before production, configure MPESA_TRUSTED_IPS and network-level allowlisting for Safaricom callback sources.','muted'));
+            return p;
+        }
+        if (view === 'platform-billing') {
+            const summaries=await Promise.all(tenants.tenants.map(async tenant=>({tenant,summary:await api('/tenants/'+tenant.id+'/subscription')})));
+            const p=panel('ISP software billing','Assign an editable package to issue its first monthly invoice using the captured active client counts. The billing worker issues each following cycle. Once grace ends, only the ISP administration workspace becomes read-only; subscriber service stays online.');
+            p.append(table([['ISP',r=>r.tenant.name],['Package',r=>r.summary.subscription?.package_name||'Not assigned'],['Access',r=>badge(r.summary.access_state)],['Outstanding',r=>money(r.summary.amount_due_minor)],['Latest invoice',r=>r.summary.invoices[0]?'PL-'+r.summary.invoices[0].invoice_number+' · '+badge(r.summary.invoices[0].status):'—'],['Actions',r=>{const a=el('div',undefined,'actions');a.append(button('Assign package',()=>{if(!packages.packages.filter(x=>x.is_active).length)return notice('Create an active software package first.',true);modal('Assign package to '+r.tenant.name,'This begins a new monthly period and immediately captures its first invoice. You can only assign active packages.',[field('package_id','Software package','select',{options:packages.packages.filter(x=>x.is_active).map(x=>[x.id,x.name])})],d=>api('/tenants/'+r.tenant.id+'/subscription','PUT',d));},true),button('Issue current invoice',()=>modal('Issue invoice for '+r.tenant.name,'Use this only if no invoice has been issued for the current period. It captures current client counts and cannot be recalculated later.',[],()=>api('/tenants/'+r.tenant.id+'/subscription/invoices','POST',{}),'Issue invoice'),true));return a;}]],summaries,'No ISP workspaces yet.'));
+            return p;
+        }
+        if (view === 'notifications') {
+            if (!tenants.tenants.length) return panel('Notifications','Onboard an ISP before configuring dunning contacts.');
+            if (!tenants.tenants.some(t=>t.id===selectedTenantId)) selectedTenantId=tenants.tenants[0].id;
+            const [contacts,outbox,gatewayData,whatsAppData]=await Promise.all([api('/tenants/'+selectedTenantId+'/notification-contacts'),api('/notification-outbox?tenant_id='+encodeURIComponent(selectedTenantId)),api('/notification-gateway'),api('/whatsapp-gateway')]);
+            const gateway=gatewayData.gateway;
+            const whatsApp=whatsAppData.gateway;
+            const p=panel('Dunning contacts','Add the approved business contacts for platform-subscription reminders. The billing worker queues one message per unpaid-invoice stage and contact. SMS is submitted only after you activate your own Africa’s Talking credentials.',button('Add contact',()=>modal('Add dunning contact','This contact will receive due-soon, grace-period, and overdue reminders for the selected ISP. Ensure the ISP has consented to receive these business notices.',[field('channel','Channel','select',{options:[['SMS','SMS'],['WHATSAPP','WhatsApp (queued until configured)'],['EMAIL','Email (queued until configured)']]}),field('destination','Phone number or email','text',{maxLength:254,placeholder:'0712345678 or accounts@example.co.ke'})],d=>api('/tenants/'+selectedTenantId+'/notification-contacts','POST',d))));
+            p.append(button(gateway.is_active?'Edit Africa’s Talking SMS':'Configure Africa’s Talking SMS',()=>modal('Africa’s Talking SMS','Your API key is encrypted at rest. Use sandbox for a safe provider test; production requires your approved sender ID and funded Africa’s Talking application.',[field('username','Africa’s Talking username','text',{value:gateway.configuration.username||'',maxLength:100}),field('api_key','API key','password',{autocomplete:'new-password'}),field('sender_id','Registered sender ID (optional in sandbox)','text',{value:gateway.configuration.sender_id||'',maxLength:30}),field('environment','Environment','select',{options:[['sandbox','Sandbox'],['production','Production']]}),field('is_active','SMS delivery','select',{options:[['false','Disabled — queue only'],['true','Active — worker submits SMS']]})],d=>{const {is_active,...credentials}=d;return api('/notification-gateway','PUT',{is_active:is_active==='true',credentials});}),true));
+            p.append(el('p',gateway.is_active?'Africa’s Talking SMS is active. Start the notification worker to submit queued SMS messages.':'SMS delivery is disabled. Contacts and messages can be queued safely without sending.', 'muted'));
+            p.append(button(whatsApp.is_active?'Edit WhatsApp Cloud API':'Configure WhatsApp Cloud API',()=>modal('WhatsApp Cloud API','WhatsApp reminder delivery is template-only. Create and approve a template in Meta with four text body variables: ISP name, invoice number, due date, and billing stage. The access token is encrypted at rest.',[field('api_base_url','Graph API base URL','url',{value:whatsApp.configuration.api_base_url||'https://graph.facebook.com/vNN.N'}),field('phone_number_id','WhatsApp phone-number ID','text',{value:whatsApp.configuration.phone_number_id||'',pattern:'[0-9]{5,64}'}),field('access_token','Permanent or system-user access token','password',{autocomplete:'new-password'}),field('template_name','Approved template name','text',{value:whatsApp.configuration.template_name||'',pattern:'[a-z0-9_]+'}),field('template_language','Template language code','text',{value:whatsApp.configuration.template_language||'en'}),field('is_active','WhatsApp delivery','select',{options:[['false','Disabled — queue only'],['true','Active — worker submits templates']]})],d=>{const {is_active,...credentials}=d;return api('/whatsapp-gateway','PUT',{is_active:is_active==='true',credentials});}),true));
+            p.append(el('p',whatsApp.is_active?'WhatsApp Cloud API is active. Start the WhatsApp worker to submit queued template messages.':'WhatsApp delivery is disabled. Add contacts and review the queue before activating a Meta-approved template.','muted'));
+            const selectLabel=el('label','ISP workspace');const select=el('select');tenants.tenants.forEach(t=>{const o=el('option',t.name);o.value=t.id;if(t.id===selectedTenantId)o.selected=true;select.append(o);});select.addEventListener('change',()=>{selectedTenantId=select.value;load();});selectLabel.append(select);p.append(selectLabel);
+            p.append(table([['Channel',r=>r.channel],['Destination',r=>r.destination],['Status',r=>badge(r.is_active?'ACTIVE':'DISABLED')],['Action',r=>button(r.is_active?'Disable':'Enable',async()=>{try{await api('/tenants/'+selectedTenantId+'/notification-contacts/'+r.id,'PATCH',{is_active:!r.is_active});await load();notice('Contact status updated.');}catch(err){notice(err.message,true);}},true)]],contacts.contacts,'No dunning contacts. Add an approved recipient before messages can be queued.'));
+            const history=panel('Queued delivery audit','SMS and WhatsApp change from Queued to Sent after the provider accepts them. “Sent” is provider acceptance, not delivery proof; delivery receipts are a later integration.');
+            history.append(table([['Stage',r=>badge(r.stage)],['Invoice',r=>'PL-'+r.invoice_number],['Channel',r=>r.channel],['Recipient',r=>r.recipient],['Status',r=>badge(r.status)],['Queued',r=>new Date(r.created_at).toLocaleString()]],outbox.messages,'No messages have been queued for this ISP.'));
+            const content=el('div');content.append(p,history);return content;
+        }
+        const p = panel('ISP tenants', 'Each ISP has an isolated billing workspace. Platform access does not grant access to their subscriber records.', button('Onboard ISP', () => {
+            modal('Onboard an ISP', 'Creates the workspace and a one-time invitation. The ISP administrator chooses their own username and password.', [field('name', 'ISP business name', 'text', { maxLength: 200 }), field('slug', 'Portal identifier (lowercase)', 'text', { pattern: '[a-z0-9][a-z0-9-]{1,62}', placeholder: 'example-isp' })], d => api('/tenants', 'POST', d), 'Create ISP & invitation');
+        }));
+        p.append(el('p','Automatic PPPoE renewal uses a private VPN with subscriber source IPs preserved. Assign one unique, non-overlapping routed range per ISP. Configure RADIUS accounting and send customers to /renew/; the detected connection supplies the ISP and package.'));
+        p.append(table([['Invite administrator', r => button('Create invitation',()=>modal('Invite administrator for '+r.name,'The new link is shown to you. Copy and share it; no email is sent automatically.',[],()=>api('/users','POST',{tenant_id:r.id}),'Create invitation'),true)], ['Routed renewal network',r=>button(networks.networks.find(n=>n.tenant_id===r.id)?.network||'Configure VPN range',()=>modal('Renewal network for '+r.name,'The billing server must see each subscriber’s actual PPPoE IP over a private VPN, without NAT or a reverse proxy on this path. Never use the router WAN/NAT address. This range must be unique across ISPs.',[field('network','Routed PPPoE source network (CIDR)','text',{placeholder:'10.20.0.0/16',value:networks.networks.find(n=>n.tenant_id===r.id)?.network||''}),field('routed_source_confirmed','Network path verified','select',{options:[['false','Select after verifying VPN routing and source addresses'],['true','Verified: subscriber IPs reach the server unchanged']]}),reason()],d=>api('/tenants/'+r.id+'/portal-network','PUT',{...d,routed_source_confirmed:d.routed_source_confirmed==='true'})),true)], ['Live users',r=>button('View network',()=>{selectedTenantId=r.id;view='network-visibility';load();},true)], ['ISP', r => r.name], ['Identifier', r => r.slug], ['Access', r => { const wrap = el('div', undefined, 'actions'); wrap.append(badge(r.status)); if (r.manual_hold) wrap.append(badge('MANUAL')); if (r.admin_disabled) wrap.append(badge('ADMIN')); return wrap; }], ['Subscriber portal', r => { const a = el('a', 'Open portal'); a.href = '/login.html?isp=' + encodeURIComponent(r.slug); return a; }], ['Account access', r => { const a = el('div', undefined, 'actions'); a.append(button(r.manual_hold ? 'Clear manual hold' : 'Manual hold', () => modal(r.manual_hold ? 'Clear manual hold for ' + r.name : 'Manual hold for ' + r.name, 'A manual hold suspends ISP sign-in and removes this ISP from worker passes. It does not disconnect subscribers. Clearing it leaves an administrative disable in place.', [reason()], d => api('/tenants/' + r.id, 'PATCH', { status: r.manual_hold ? 'ACTIVE' : 'SUSPENDED', reason: d.reason }), 'Save hold'), true)); a.append(button(r.admin_disabled ? 'Clear admin disable' : 'Admin disable', () => modal(r.admin_disabled ? 'Clear admin disable for ' + r.name : 'Admin disable for ' + r.name, 'An administrative disable is separate from a manual hold and from an unpaid software invoice. Invoice arrears only make the ISP workspace read-only and do not stop workers.', [reason()], d => api('/tenants/' + r.id, 'PATCH', { restriction: 'ADMIN', enabled: !r.admin_disabled, reason: d.reason }), 'Save disable'), true)); return a; }]], tenants.tenants));
+        if (view === 'overview') {
+            const content = el('div'), stats = el('div', undefined, 'stats');
+            [[tenants.tenants.length, 'ISP workspaces'], [tenants.tenants.filter(t => t.status === 'ACTIVE').length, 'Active ISP accounts'], [users.users.filter(u => u.role === 'ISP_ADMIN').length, 'ISP administrators']].forEach(([n, text]) => { const stat = el('div', undefined, 'stat'); stat.append(el('strong', n), el('span', text)); stats.append(stat); });
+            content.append(stats, p); return content;
+        }
+        return p;
+    }
+    $('login-form').addEventListener('submit', async event => {
+        event.preventDefault(); const submit = event.submitter; submit.disabled = true; $('login-error').textContent = '';
+        try { const data = await api('/login', 'POST', Object.fromEntries(new FormData(event.target))); token = data.token; const identity = await api('/me'); $('context').textContent = identity.tenant?.name || (platformMode ? 'Software owner workspace' : 'ISP administration'); if (identity.tenant) document.querySelectorAll('a[href^="/login.html"]').forEach(a => { a.href = '/login.html?isp=' + encodeURIComponent(identity.tenant.slug); }); event.target.reset(); $('login-screen').hidden = true; $('workspace').hidden = false; view = 'overview'; offset = 0; await load(); $('main').focus(); }
+        catch (err) { $('login-error').textContent = err.message; } finally { submit.disabled = false; }
+    });
+    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { view = b.dataset.view; offset = 0; load(); }));
+    $('change-password').addEventListener('click', () => modal('Change your password', 'You will need to sign in again after saving.', [field('current_password', 'Current password', 'password', { autocomplete: 'current-password' }), field('password', 'New password', 'password', { minLength: 12, maxLength: 72, autocomplete: 'new-password' })], async d => { await api('/password', 'POST', d); logout('Password changed. Sign in again.'); }, 'Change password'));
+    $('close-invitation').addEventListener('click',()=>$('invitation-dialog').close());
+    $('copy-invitation').addEventListener('click',async()=>{
+        try{await navigator.clipboard.writeText($('invitation-link').value);$('copy-status').textContent='Link copied. Send it privately to the intended administrator.';}
+        catch(_err){$('invitation-link').focus();$('invitation-link').select();$('copy-status').textContent='Press Ctrl+C (or Copy on your device) to copy the selected link.';}
+    });
+    $('logout').addEventListener('click', () => logout()); $('refresh').addEventListener('click', () => load());
+    $('close-dialog').addEventListener('click', () => $('form-dialog').close()); $('form-dialog').addEventListener('cancel', e => { if (saving) e.preventDefault(); });
+})();

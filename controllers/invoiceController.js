@@ -1,0 +1,63 @@
+'use strict';
+const { query } = require('../db');
+const { recordReceipt, allocatePayment } = require('../services/paymentAllocation');
+const { issueInvoice } = require('../services/invoicing');
+const logger = require('../utils/logger');
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function fail(res, err) {
+    logger.error({ err }, '[INVOICES] Operation failed');
+    return res.status(err.status || (err.code === '23505' ? 409 : 500)).json({ error: err.status ? err.message : 'Invoice operation failed.' });
+}
+async function issue(req, res) {
+    try {
+        const result = await issueInvoice(req.body, req.admin.sub, req.ip);
+        return res.status(result.replayed ? 200 : 201).json(result);
+    } catch (err) { return fail(res, err); }
+}
+async function list(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
+    const limit = Number(req.query.limit || 50), offset = Number(req.query.offset || 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: 'Invalid pagination.' });
+    try {
+        const result = await query('SELECT * FROM billing_invoice_balances WHERE subscriber_id = $1 ORDER BY issued_at DESC, id DESC LIMIT $2 OFFSET $3', [req.params.id, limit, offset]);
+        return res.json({ invoices: result.rows });
+    } catch (err) { return fail(res, err); }
+}
+async function get(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid invoice ID.' });
+    try {
+        const result = await query('SELECT * FROM billing_invoice_balances WHERE id = $1', [req.params.id]);
+        return result.rowCount ? res.json({ invoice: result.rows[0] }) : res.status(404).json({ error: 'Invoice not found.' });
+    } catch (err) { return fail(res, err); }
+}
+async function receipt(req, res) {
+    try {
+        const result = await recordReceipt(req.body, req.admin.sub, req.ip);
+        return res.status(result.replayed ? 200 : 201).json(result);
+    } catch (err) { return fail(res, err); }
+}
+async function allocate(req, res) {
+    try {
+        const result = await allocatePayment({ ...req.body, invoice_id: req.params.id }, req.admin.sub, req.ip);
+        return res.status(result.replayed ? 200 : 201).json(result);
+    } catch (err) { return fail(res, err); }
+}
+async function receipts(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
+    const limit = Number(req.query.limit || 50), offset = Number(req.query.offset || 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: 'Invalid pagination.' });
+    try {
+        const result = await query('SELECT * FROM billing_receipt_balances WHERE subscriber_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3', [req.params.id, limit, offset]);
+        return res.json({ receipts: result.rows });
+    } catch (err) { return fail(res, err); }
+}
+async function allocations(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid invoice ID.' });
+    const limit = Number(req.query.limit || 50), offset = Number(req.query.offset || 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: 'Invalid pagination.' });
+    try {
+        const result = await query('SELECT * FROM billing_allocations WHERE invoice_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3', [req.params.id, limit, offset]);
+        return res.json({ allocations: result.rows });
+    } catch (err) { return fail(res, err); }
+}
+module.exports = { issue, list, get, receipt, allocate, receipts, allocations };

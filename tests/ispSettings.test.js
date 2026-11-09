@@ -1,0 +1,20 @@
+'use strict';
+jest.mock('../db',()=>({query:jest.fn(),withTransaction:jest.fn()}));
+jest.mock('axios',()=>({get:jest.fn()}));
+const {query,withTransaction}=require('../db');
+const axios=require('axios');
+const c=require('../controllers/ispSettingsController');
+const {encryptSecret,decryptSecret}=require('../utils/crypto');
+const id='12345678-1234-4234-8234-123456789012';
+let client,res,req;
+beforeEach(()=>{jest.resetAllMocks();client={query:jest.fn()};withTransaction.mockImplementation(fn=>fn(client));res={json:jest.fn().mockReturnThis(),status:jest.fn().mockReturnThis()};req={params:{id,providerName:'MPESA_DARAJA'},admin:{sub:'operator'},body:{},ip:'127.0.0.1'};});
+test('gateway listing never returns stored secrets',async()=>{query.mockResolvedValue({rows:[{provider_name:'MPESA_DARAJA',credentials_json:{shortcode:'123',consumer_secret:'ciphertext',passkey:'ciphertext'}}]});await c.listGateways(req,res);expect(res.json.mock.calls[0][0].gateways[0]).toMatchObject({configuration:{shortcode:'123'},configured_secrets:{consumer_secret:true,passkey:true}});expect(JSON.stringify(res.json.mock.calls)).not.toContain('ciphertext');});
+test('editing preserves blank secrets and audits without credentials',async()=>{
+ const saved={consumer_key:'key',consumer_secret:encryptSecret('old-secret'),shortcode:'123',passkey:encryptSecret('passkey'),environment:'sandbox',callback_url:'https://billing.example/webhooks/mpesa'};
+ client.query.mockImplementation(async(sql,args)=>{if(sql.includes('SELECT credentials_json'))return {rows:[{credentials_json:saved}]};if(sql.includes('RETURNING id,provider_name'))return {rows:[{id,provider_name:'MPESA_DARAJA',credentials_json:JSON.parse(args[1]),is_active:true}]};return {rows:[]};});
+ req.body={is_active:true,credentials:{consumer_secret:'',shortcode:'456'},reason:'Update business shortcode'};await c.saveGateway(req,res);
+ const call=client.query.mock.calls.find(([sql])=>sql.includes('INSERT INTO gateways_config'));expect(decryptSecret(JSON.parse(call[1][1]).consumer_secret)).toBe('old-secret');expect(JSON.stringify(client.query.mock.calls.find(([sql])=>sql.includes('INSERT INTO admin_audit_log')))).not.toContain('old-secret');expect(res.status).not.toHaveBeenCalled();
+});
+test('missing tenant router cannot become default',async()=>{client.query.mockResolvedValue({rows:[],rowCount:0});req.body={reason:'Select this hotspot router'};await c.useHotspotRouter(req,res);expect(res.status).toHaveBeenCalledWith(404);expect(client.query.mock.calls.some(([sql])=>sql.includes('INSERT INTO gateways_config'))).toBe(false);});
+test('router test uses HTTPS without redirects and hides errors',async()=>{client.query.mockResolvedValueOnce({rows:[{host:'router.example',port:443,api_username:'api',encrypted_password:encryptSecret('private-password')}]});axios.get.mockRejectedValue(new Error('private-password'));await c.testRouter(req,res);expect(axios.get.mock.calls[0][1]).toMatchObject({maxRedirects:0,timeout:8000});expect(JSON.stringify(res.json.mock.calls)).not.toContain('private-password');expect(res.json).toHaveBeenCalledWith(expect.objectContaining({reachable:false}));});
+test('linked service prevents changing router destination',async()=>{client.query.mockResolvedValueOnce({rows:[{host:'old',port:443,api_username:'api'}]}).mockResolvedValueOnce({rowCount:1});req.body={name:'Router',host:'new',port:443,api_username:'api',reason:'Change router destination'};await c.updateRouter(req,res);expect(res.status).toHaveBeenCalledWith(409);expect(client.query.mock.calls.some(([sql])=>sql.startsWith('UPDATE'))).toBe(false);});

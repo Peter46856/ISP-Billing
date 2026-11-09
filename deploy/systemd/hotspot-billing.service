@@ -1,0 +1,27 @@
+[Unit]
+Description=Hotspot Billing & Orchestration Backend
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=hotspotbilling
+Group=hotspotbilling
+WorkingDirectory=/opt/hotspot-billing/app
+EnvironmentFile=/opt/hotspot-billing/app/.env
+ExecStart=/usr/bin/node /opt/hotspot-billing/app/server.js
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=hotspot-billing
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/hotspot-billing/app
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

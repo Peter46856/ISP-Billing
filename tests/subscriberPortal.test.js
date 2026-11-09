@@ -1,0 +1,25 @@
+'use strict';
+jest.mock('../services/pppoeConnection',()=>({identify:jest.fn(),packageSummary:jest.fn(),resolveNetworkTenant:(_req,_res,next)=>next()}));
+jest.mock('../services/aggregatorService',()=>({initiateAggregatorCharge:jest.fn()}));
+jest.mock('../db',()=>({query:jest.fn()}));
+jest.mock('../services/mpesaService',()=>({initiateStkPush:jest.fn()}));
+const express=require('express');
+const request=require('supertest');
+const jwt=require('jsonwebtoken');
+const {query}=require('../db');
+const {initiateStkPush}=require('../services/mpesaService');
+const config=require('../config/env');
+const app=express();app.use(express.json());app.use('/subscriber',require('../routes/subscriberPortalRoutes'));
+const serviceId='12345678-1234-4234-8234-123456789012';
+const auth=()=> 'Bearer '+jwt.sign({sub:serviceId,tenant_id:'legacy'},config.auth.jwtSecret,{algorithm:'HS256',issuer:'hotspot-subscriber',audience:'pppoe-renewal',expiresIn:'15m'});
+beforeEach(()=>jest.clearAllMocks());
+test('admin token is not a subscriber payment token',async()=>{const token=jwt.sign({sub:'admin',role:'admin'},config.auth.jwtSecret);expect((await request(app).post('/subscriber/pay').set('Authorization','Bearer '+token).send({phone:'0712345678'})).status).toBe(401);expect(query).not.toHaveBeenCalled();});
+test('STK amount and service binding come from the authenticated account, not request body',async()=>{query.mockResolvedValue({rows:[{id:serviceId,plan_id:7,billing_account:'P1234567890ABCDEF',due:'10000'}]});initiateStkPush.mockResolvedValue({checkoutRequestId:'checkout'});const res=await request(app).post('/subscriber/pay').set('Authorization',auth()).send({phone:'0712345678',amount:1,service_id:'other'});expect(res.status).toBe(202);expect(initiateStkPush).toHaveBeenCalledWith({planId:7,amount:100,phone:'254712345678',serviceId,billingAccount:'P1234567890ABCDEF'});});
+test.each(['0','10001'])('balance %s does not generate a rounded or unnecessary STK request',async due=>{query.mockResolvedValue({rows:[{id:serviceId,due}]});expect((await request(app).post('/subscriber/pay').set('Authorization',auth()).send({phone:'0712345678'})).status).toBe(409);expect(initiateStkPush).not.toHaveBeenCalled();});
+
+const connection=require('../services/pppoeConnection');
+const connectionAuth=()=> 'Bearer '+jwt.sign({sub:serviceId,tenant_id:'legacy',ip:'10.20.0.7',session_id:'session'},config.auth.jwtSecret,{algorithm:'HS256',issuer:'hotspot-subscriber',audience:'pppoe-connection-payment',expiresIn:'5m'});
+test('connection token returns only package summary, not private billing history',async()=>{connection.identify.mockResolvedValue({service_id:serviceId});connection.packageSummary.mockResolvedValue({plan_name:'Package',amount_minor:'10000',providers:['MPESA_DARAJA']});const res=await request(app).get('/subscriber/account').set('Authorization',connectionAuth());expect(res.status).toBe(200);expect(res.body).toEqual({package:{plan_name:'Package',amount_minor:'10000',providers:['MPESA_DARAJA']}});expect(query).not.toHaveBeenCalled();});
+test('connection checkout charges only the current package and binds its invoice',async()=>{connection.identify.mockResolvedValue({service_id:serviceId});query.mockResolvedValue({rows:[{id:serviceId,plan_id:7,billing_account:'P0000000001',invoice_id:'current-invoice',due:'10000'}]});initiateStkPush.mockResolvedValue({checkoutRequestId:'checkout'});const res=await request(app).post('/subscriber/pay').set('Authorization',connectionAuth()).send({phone:'0712345678',amount:5000,invoiceId:'older-invoice'});expect(res.status).toBe(202);expect(initiateStkPush).toHaveBeenCalledWith(expect.objectContaining({amount:100,invoiceId:'current-invoice'}));expect(query.mock.calls[0][0]).toContain('i.period_end>');});
+test('changed connection invalidates payment before contacting a gateway',async()=>{connection.identify.mockResolvedValue(null);const res=await request(app).post('/subscriber/pay').set('Authorization',connectionAuth()).send({phone:'0712345678'});expect(res.status).toBe(401);expect(initiateStkPush).not.toHaveBeenCalled();});
+test('Airtel connection payment uses the configured adapter and keeps invoice binding',async()=>{connection.identify.mockResolvedValue({service_id:serviceId});query.mockResolvedValue({rows:[{id:serviceId,plan_id:7,billing_account:'P0000000001',invoice_id:'current-invoice',due:'10000'}]});const adapter=require('../services/aggregatorService').initiateAggregatorCharge;adapter.mockResolvedValue({reference:'airtel-reference'});const res=await request(app).post('/subscriber/pay').set('Authorization',connectionAuth()).send({phone:'0712345678',provider:'airtel'});expect(res.status).toBe(202);expect(adapter).toHaveBeenCalledWith(expect.objectContaining({serviceId,invoiceId:'current-invoice',amount:100}));expect(initiateStkPush).not.toHaveBeenCalled();});

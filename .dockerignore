@@ -1,0 +1,38 @@
+# Keep the build context small and free of secrets.
+node_modules
+npm-debug.log*
+.git
+.gitignore
+.github
+.vscode
+.editorconfig
+
+# Secrets must be injected at runtime, never baked into an image.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Not needed at runtime
+tests
+coverage
+.nyc_output
+artifacts
+docs
+deploy
+*.md
+!README.md
+
+# Local state
+*.dump
+*.sql.gz
+*.log
+backups
+local-db
+tmp
+temp
+.DS_Store
+Thumbs.db
