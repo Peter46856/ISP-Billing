@@ -77,6 +77,11 @@ npm install
 cp .env.example .env
 # Fill in .env — see the generator commands inline in .env.example for
 # JWT_SECRET, ADMIN_PASSWORD_HASH, and VOUCHER_ENCRYPTION_KEY.
+#
+# Before exposing the app, work through docs/production-security.md:
+# rotate any credential that was ever committed, populate the M-Pesa
+# allowlists, set TRUST_PROXY and PUBLIC_BASE_URL correctly, and complete
+# the pre-flight checklist.
 ```
 
 Generate the required secrets:
@@ -124,9 +129,18 @@ The app never accepts inbound internet connections directly. Front it with
 **Cloudflare Tunnel** (outbound-only, no port-forwarding) or a cheap VPS +
 WireGuard + Nginx reverse proxy that only forwards `/webhooks/*`. Populate
 `MPESA_CALLBACK_URL` and your aggregator's webhook URL with that public
-tunnel/proxy domain. Populate `MPESA_TRUSTED_IPS` with Safaricom's
-published Daraja outbound ranges as a second layer of defense — the real
-network isolation is the tunnel/proxy only forwarding specific paths.
+tunnel/proxy domain. Populate `MPESA_TRUSTED_IPS` (and
+`MPESA_C2B_TRUSTED_IPS` for C2B) with Safaricom's current Daraja outbound
+ranges as a second layer of defense — the real network isolation is the
+tunnel/proxy only forwarding specific paths.
+
+Callback source verification is fail-closed in production: an untrusted
+source gets **403**, and an empty `MPESA_TRUSTED_IPS` gets **503** instead of
+being silently acknowledged. The C2B allowlist always rejects an empty or
+malformed list. Set `TRUST_PROXY=true` only when the proxy/tunnel actually
+overwrites `X-Forwarded-For`; otherwise clients could spoof their IP. See
+[`docs/production-security.md`](docs/production-security.md) for the full
+rotation and pre-flight procedure.
 
 ## Monitoring
 
@@ -143,7 +157,7 @@ network isolation is the tunnel/proxy only forwarding specific paths.
   ```
   Retain at least 14 daily backups off-box (rsync to a second machine or cloud object storage) — a single-box on-prem deployment has no redundancy otherwise.
 - **Schema migrations**: `db/schema.sql` is idempotent (`CREATE TABLE IF NOT EXISTS`, `DROP TRIGGER IF EXISTS` + recreate) and re-runs safely on every `initializeDatabase()` call at startup. For a future schema change, add new `ALTER TABLE ... IF NOT EXISTS` style statements to the bottom of `schema.sql` rather than editing table definitions in place, so upgrading is just deploying new code and restarting.
-- **Secrets rotation**: rotating `VOUCHER_ENCRYPTION_KEY` requires re-encrypting all `hotspot_users.password` values with the new key before removing the old one — write a one-off script using both keys during the transition window if this is ever needed. Rotating `JWT_SECRET` immediately invalidates all admin sessions (acceptable — re-login is cheap).
+- **Secrets rotation**: rotating `VOUCHER_ENCRYPTION_KEY` requires re-encrypting every stored ciphertext before removing the old key. Use `node scripts/rotate-encryption-key.js --dry-run` first, then run it without the flag during a maintenance window with workers stopped; it covers voucher, router, gateway, WhatsApp and ACS secrets across `public`, every tenant schema, and `platform`. Rotating `JWT_SECRET` immediately invalidates all admin sessions (acceptable — re-login is cheap). Full procedure: [`docs/production-security.md`](docs/production-security.md).
 
 ## Security notes
 
@@ -183,11 +197,13 @@ payment completion. Late success after TIMEOUT remains an exception requiring re
 ## Durable payment event inbox
 
 Authenticated/allowlisted webhook routes now store callback payloads in
-`payment_events` before acknowledging delivery. Storage failure returns HTTP 503;
-processing failure no longer silently acknowledges and loses a callback. Exact
-semantic JSON redeliveries (object key order ignored, array order preserved) are
-deduplicated per provider. Existing source/signature middleware still runs before
-storage; this feature does not replace proper production callback authentication.
+`payment_events` before acknowledging delivery. Platform (software-subscription)
+callbacks use the same pattern in `platform.payment_events`, so the route never
+settles money inline. Storage failure returns HTTP 503; processing failure no
+longer silently acknowledges and loses a callback. Exact semantic JSON
+redeliveries (object key order ignored, array order preserved) are deduplicated
+per provider. Existing source/signature middleware still runs before storage;
+this feature does not replace proper production callback authentication.
 
 The payment event worker processes stored events and retries transient failures
 at 30-second intervals, up to eight attempts. It uses row locks with SKIP LOCKED,

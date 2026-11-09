@@ -21,7 +21,15 @@ With the local server running, open another PowerShell in the project directory 
 npm run setup:owner
 ```
 
-Open the private one-time link printed in that terminal. Choose YOUR username, password and confirmation on the setup page. The command never asks you to edit source/.env or put passwords in command arguments. The link expires in 30 minutes. Re-running the command invalidates earlier owner setup links. On an existing installation, redemption updates the existing owner identity in place and revokes its old sessions, preserving audit references. Do not share the owner setup link with ISP customers. The local CLI is a privileged machine-owner recovery mechanism, not an unauthenticated web endpoint; restrict access to the installation files and OS account. The current helper targets this local Windows/WSL deployment only.
+Open the private one-time link printed in that terminal. Choose YOUR username, password and confirmation on the setup page. The command never asks you to edit source/.env or put passwords in command arguments. The link expires in 30 minutes. Re-running the command invalidates earlier owner setup links. On an existing installation, redemption updates the existing owner identity in place and revokes its old sessions, preserving audit references. Do not share the owner setup link with ISP customers. The local CLI is a privileged machine-owner recovery mechanism, not an unauthenticated web endpoint; restrict access to the installation files and OS account.
+
+For a non-local database, set `PUBLIC_BASE_URL=https://your.origin` and confirm the target explicitly:
+
+```bash
+CONFIRM_OWNER_SETUP=yes PUBLIC_BASE_URL=https://billing.example.com npm run setup:owner
+```
+
+Without `CONFIRM_OWNER_SETUP=yes` the command refuses a non-local `DB_HOST`, so a mistyped target cannot silently create an owner in the wrong database. See [`production-security.md`](production-security.md) for the full checklist.
 
 ### Let each ISP administrator choose credentials
 
