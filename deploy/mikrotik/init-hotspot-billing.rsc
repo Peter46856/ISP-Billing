@@ -24,7 +24,19 @@
 # STEP 2: DEDICATED API USER WITH SECURE PASSWORD
 # ----------------------------------------------------------------------------
 :local apiUsername "billing-svc"
-:local apiPassword "78195044@Pj"
+# Set a unique, strong password HERE before importing this file. The
+# placeholder is rejected so the script can never provision a known
+# credential that is shared in a repository or chat message.
+:local apiPassword "REPLACE_WITH_A_STRONG_UNIQUE_PASSWORD"
+
+:if ($apiPassword = "REPLACE_WITH_A_STRONG_UNIQUE_PASSWORD") do={
+    :log error "Refusing to run: edit apiPassword in this script first."
+    :error "Set apiPassword to a unique password before importing."
+}
+:if ([:len $apiPassword] < 16) do={
+    :log error "Refusing to run: apiPassword must be at least 16 characters."
+    :error "apiPassword is too short."
+}
 
 :if ([/user find name=$apiUsername] = "") do={
     /user add name=$apiUsername password=$apiPassword group=billing-api-group comment="Service account used exclusively by the self-hosted billing backend's REST API integration."
