@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { registryQuery, registryTransaction } = require('../db');
 const { encryptSecret, decryptSecret } = require('../utils/crypto');
 const { normalizeKenyanPhone } = require('../utils/phoneNormalizer');
+const logger = require('../utils/logger');
 
 const sensitive = new Set(['consumer_secret', 'passkey']);
 let cachedToken = null;
@@ -74,14 +75,45 @@ async function initiate(tenantId, phone) {
     if (due <= 0n || due % 100n !== 0n) throw problem('This invoice cannot be collected by STK. Contact the platform owner for an adjustment.', 409);
     const settings = await gateway(); const timestamp = nowNairobi(); const token = await accessToken(settings);
     const password = Buffer.from(settings.shortcode + settings.passkey + timestamp).toString('base64');
-    let response; try { response = await axios.post(settings.baseUrl + '/mpesa/stkpush/v1/processrequest', { BusinessShortCode: settings.shortcode, Password: password, Timestamp: timestamp, TransactionType: 'CustomerPayBillOnline', Amount: Number(due / 100n), PartyA: normalizedPhone, PartyB: settings.shortcode, PhoneNumber: normalizedPhone, CallBackURL: settings.callbackUrl, AccountReference: 'PL' + invoice.invoice_number, TransactionDesc: 'Billing platform subscription' }, { headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, timeout: 15000 }); }
-    catch (_err) { throw problem('Could not send the M-Pesa prompt. Try again shortly.', 503); }
-    const data = response.data || {};
-    if (String(data.ResponseCode) !== '0' || !data.CheckoutRequestID) throw problem(data.ResponseDescription || 'M-Pesa rejected the payment request.', 409);
+
+    // Reserve the attempt before prompting the customer. If the insert fails
+    // we never send an STK push that the platform cannot match on callback.
+    const tentativeReference = 'PL-STK-' + crypto.randomUUID();
+    let attemptId;
     try {
-        await registryQuery(`INSERT INTO platform.payment_attempts(invoice_id,tenant_id,provider,checkout_reference,merchant_reference,phone,amount_minor)
-          VALUES($1,$2,'MPESA_DARAJA',$3,$4,$5,$6)`, [invoice.id, tenantId, data.CheckoutRequestID, data.MerchantRequestID || null, normalizedPhone, due.toString()]);
-    } catch (err) { if (err.code === '23505') throw problem('A payment prompt for this invoice is already pending. Complete or cancel it before trying again.', 409); throw err; }
+        attemptId = (await registryQuery(`INSERT INTO platform.payment_attempts(invoice_id,tenant_id,provider,checkout_reference,merchant_reference,phone,amount_minor)
+          VALUES($1,$2,'MPESA_DARAJA',$3,NULL,$4,$5) RETURNING id`,
+        [invoice.id, tenantId, tentativeReference, normalizedPhone, due.toString()])).rows[0].id;
+    } catch (err) {
+        if (err.code === '23505') throw problem('A payment prompt for this invoice is already pending. Complete or cancel it before trying again.', 409);
+        throw problem('Could not reserve the platform payment attempt.', 503);
+    }
+
+    let response; try { response = await axios.post(settings.baseUrl + '/mpesa/stkpush/v1/processrequest', { BusinessShortCode: settings.shortcode, Password: password, Timestamp: timestamp, TransactionType: 'CustomerPayBillOnline', Amount: Number(due / 100n), PartyA: normalizedPhone, PartyB: settings.shortcode, PhoneNumber: normalizedPhone, CallBackURL: settings.callbackUrl, AccountReference: 'PL' + invoice.invoice_number, TransactionDesc: 'Billing platform subscription' }, { headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, timeout: 15000 }); }
+    catch (_err) {
+        await registryQuery("UPDATE platform.payment_attempts SET status='FAILED',updated_at=NOW() WHERE id=$1 AND status='PENDING'", [attemptId]).catch(() => {});
+        throw problem('Could not send the M-Pesa prompt. Try again shortly.', 503);
+    }
+    const data = response.data || {};
+    if (String(data.ResponseCode) !== '0' || !data.CheckoutRequestID) {
+        await registryQuery("UPDATE platform.payment_attempts SET status='FAILED',updated_at=NOW() WHERE id=$1 AND status='PENDING'", [attemptId]).catch(() => {});
+        throw problem(data.ResponseDescription || 'M-Pesa rejected the payment request.', 409);
+    }
+
+    // Bind the provider reference the callback matches on. Retry transient
+    // failures so an accepted prompt is never left unmatchable.
+    let bound = false; let bindError = null;
+    for (let attempt = 0; attempt < 3 && !bound; attempt += 1) {
+        try {
+            await registryQuery("UPDATE platform.payment_attempts SET checkout_reference=$1,merchant_reference=$2,updated_at=NOW() WHERE id=$3 AND status='PENDING'",
+                [data.CheckoutRequestID, data.MerchantRequestID || null, attemptId]);
+            bound = true;
+        } catch (err) { bindError = err; }
+    }
+    if (!bound) {
+        logger.error({ err: bindError, attemptId, checkout: data.CheckoutRequestID }, '[PLATFORM MPESA] Prompt accepted but attempt could not be updated');
+        throw problem(`Payment prompt was sent but could not be recorded. Contact the platform owner with reference ${data.CheckoutRequestID}.`, 503);
+    }
     return { checkout_request_id: data.CheckoutRequestID, invoice_number: invoice.invoice_number, amount_minor: due.toString() };
 }
 function metadata(items, name) { return Array.isArray(items) ? items.find(item => item?.Name === name)?.Value : undefined; }

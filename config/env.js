@@ -66,7 +66,15 @@ const config = Object.freeze({
     server: Object.freeze({
         port: toInt(process.env.PORT, 4000),
         host: optionalEnv('HOST', '0.0.0.0'),
-        trustProxy: toBool(process.env.TRUST_PROXY, true),
+        // Defaults to FALSE. Only enable this when the app is actually
+        // behind a reverse proxy/tunnel that overwrites X-Forwarded-For.
+        // Leaving it on while directly exposed lets clients spoof their IP,
+        // which defeats the M-Pesa allowlist and per-IP rate limits.
+        trustProxy: toBool(process.env.TRUST_PROXY, false),
+        // Public origin used for one-time invitation links (owner/ISP
+        // setup) and any absolute URL printed by CLI helpers. Empty means
+        // "use http://127.0.0.1:<port>" for local installations.
+        publicBaseUrl: optionalEnv('PUBLIC_BASE_URL', '').replace(/\/+$/, ''),
     }),
 
     db: Object.freeze({
@@ -120,6 +128,10 @@ const config = Object.freeze({
     // ranges in the Daraja integration guide; populate MPESA_TRUSTED_IPS
     // in .env with those ranges before going live.
     mpesaTrustedIps: toArray(process.env.MPESA_TRUSTED_IPS, []),
+
+    // C2B confirmation/validation callbacks credit money, so an empty
+    // allowlist is always rejected (503) rather than failing open.
+    c2bTrustedIps: toArray(process.env.MPESA_C2B_TRUSTED_IPS, []),
 
     auth: Object.freeze({
         jwtSecret: requireProductionSecret('JWT_SECRET'),

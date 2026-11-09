@@ -15,6 +15,7 @@ const { gateway } = require('./tenantGateways');
 const { currentTenant } = require('../utils/tenantContext');
 const crypto = require('crypto');
 const { query } = require('../db');
+const logger = require('../utils/logger');
 
 const tokens = new Map();
 
@@ -94,6 +95,31 @@ async function initiateStkPush({ planId, amount, phone, serviceId, billingAccoun
     const timestamp = generateDarajaTimestamp();
     const password = await generateStkPassword(timestamp);
 
+    // Reserve the payment row BEFORE contacting Daraja. If the database is
+    // unavailable we must not send an STK prompt, otherwise the customer can
+    // pay against a prompt the application has no record of. The local
+    // reference is replaced by Daraja's CheckoutRequestID immediately after
+    // the prompt is accepted.
+    const tentativeReference = 'STK-' + crypto.randomUUID();
+    let transactionId;
+    try {
+        const inserted = serviceId
+            ? await query(
+                `INSERT INTO transactions (provider, reference_id, phone, amount, status, plan_id, service_id, billing_invoice_id)
+                 VALUES ('MPESA_DARAJA', $1, $2, $3, 'PENDING', $4, $5, $6) RETURNING id`,
+                [tentativeReference, phone, amount, planId, serviceId, invoiceId]
+            )
+            : await query(
+                `INSERT INTO transactions (provider, reference_id, phone, amount, status, plan_id)
+                 VALUES ('MPESA_DARAJA', $1, $2, $3, 'PENDING', $4) RETURNING id`,
+                [tentativeReference, phone, amount, planId]
+            );
+        transactionId = inserted.rows[0].id;
+    } catch (err) {
+        logger.error({ err }, '[MPESA] Could not reserve payment row; refusing to send STK push');
+        throw new Error('Could not start the payment. Please try again shortly.');
+    }
+
     const requestBody = {
         BusinessShortCode: shortcode,
         Password: password,
@@ -119,7 +145,9 @@ async function initiateStkPush({ planId, amount, phone, serviceId, billingAccoun
         });
     } catch (err) {
         const darajaError = err.response?.data;
-        console.error('[MPESA] STK push request failed:', darajaError || err.message);
+        logger.error({ darajaError }, '[MPESA] STK push request failed');
+        await query(`UPDATE transactions SET status = 'FAILED' WHERE id = $1 AND status = 'PENDING'`, [transactionId])
+            .catch((dbErr) => logger.error({ err: dbErr, transactionId }, '[MPESA] Could not mark rejected STK row FAILED'));
         throw new Error(
             darajaError?.errorMessage || 'Failed to reach M-Pesa. Please try again shortly.'
         );
@@ -128,20 +156,31 @@ async function initiateStkPush({ planId, amount, phone, serviceId, billingAccoun
     const { CheckoutRequestID, MerchantRequestID, ResponseCode, ResponseDescription } = response.data;
 
     if (String(ResponseCode) !== '0' || !CheckoutRequestID) {
+        await query(`UPDATE transactions SET status = 'FAILED' WHERE id = $1 AND status = 'PENDING'`, [transactionId])
+            .catch((dbErr) => logger.error({ err: dbErr, transactionId }, '[MPESA] Could not mark rejected STK row FAILED'));
         throw new Error(ResponseDescription || 'M-Pesa rejected the STK push request.');
     }
 
-    // Insert the PENDING transaction row now, keyed by CheckoutRequestID,
-    // so the webhook controller's `SELECT ... WHERE reference_id = $1`
-    // has a row to find and lock when the callback arrives.
-    if(serviceId)await query(`INSERT INTO transactions(provider,reference_id,phone,amount,status,plan_id,service_id,billing_invoice_id) VALUES('MPESA_DARAJA',$1,$2,$3,'PENDING',$4,$5,$6)`,[CheckoutRequestID,phone,amount,planId,serviceId,invoiceId]);
-    else await query(
-        `INSERT INTO transactions (provider, reference_id, phone, amount, status, plan_id)
-         VALUES ('MPESA_DARAJA', $1, $2, $3, 'PENDING', $4)`,
-        [CheckoutRequestID, phone, amount, planId]
-    );
+    // Bind the provider reference the webhook matches on. Retry a couple of
+    // times because a transient failure here would make a genuinely paid
+    // prompt unmatchable.
+    let bound = false;
+    let bindError = null;
+    for (let attempt = 0; attempt < 3 && !bound; attempt += 1) {
+        try {
+            await query(`UPDATE transactions SET reference_id = $1 WHERE id = $2 AND status = 'PENDING'`, [CheckoutRequestID, transactionId]);
+            bound = true;
+        } catch (err) {
+            bindError = err;
+        }
+    }
+    if (!bound) {
+        logger.error({ err: bindError, transactionId, CheckoutRequestID },
+            '[MPESA] STK prompt accepted but the local reference could not be updated');
+        throw new Error(`Payment prompt was sent but could not be recorded. Contact support with reference ${CheckoutRequestID}.`);
+    }
 
-    console.log(`[MPESA] STK push initiated. CheckoutRequestID=${CheckoutRequestID}, phone=${phone}, amount=${amount}`);
+    logger.info(`[MPESA] STK push initiated. CheckoutRequestID=${CheckoutRequestID}, phone=${phone}, amount=${amount}`);
 
     return { checkoutRequestId: CheckoutRequestID, merchantRequestId: MerchantRequestID };
 }

@@ -126,6 +126,25 @@ CREATE INDEX IF NOT EXISTS idx_platform_payment_attempts_invoice ON platform.pay
 CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_payment_attempt_pending_invoice
  ON platform.payment_attempts(invoice_id) WHERE status='PENDING';
 
+-- Durable inbox for platform (software-subscription) M-Pesa callbacks.
+-- The HTTP route only stores and acknowledges; a worker settles the event so
+-- a transient database or provider failure cannot lose a real payment.
+CREATE TABLE IF NOT EXISTS platform.payment_events (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ provider VARCHAR(30) NOT NULL CHECK (provider IN ('MPESA_DARAJA')),
+ payload_hash VARCHAR(64) NOT NULL,
+ payload JSONB NOT NULL,
+ status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','PROCESSED','REVIEW')),
+ attempts INTEGER NOT NULL DEFAULT 0,
+ last_error TEXT,
+ next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ processed_at TIMESTAMPTZ,
+ UNIQUE(provider, payload_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_platform_payment_events_due
+ ON platform.payment_events(next_attempt_at) WHERE status='PENDING';
+
 -- One platform-owned GenieACS NBI connection. Individual ISP administrators
 -- never receive this credential; access is mediated through device ownership.
 CREATE TABLE IF NOT EXISTS platform.acs_connection (
