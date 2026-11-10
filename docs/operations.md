@@ -10,6 +10,61 @@ for payment recovery, and [`multi-isp.md`](multi-isp.md) for tenant operations.
 
 ---
 
+## 0. Go-live preflight
+
+Run this on the staging or production host, with the same `.env` the app will
+use, before pointing traffic at it and again after every deploy that changes
+infrastructure:
+
+```bash
+npm run preflight                 # human-readable report
+npm run preflight -- --json       # machine-readable (CI/automation)
+npm run preflight -- --strict     # warnings also exit non-zero
+```
+
+The command is **read-only against the database**. The only filesystem write is
+a probe file created and deleted inside `BACKUP_DIR` to prove it is writable.
+
+| Check | Passes when | Action when it warns or fails |
+|---|---|---|
+| environment | `NODE_ENV` is reported | — |
+| database | `SELECT 1` succeeds; server version printed | Fix connectivity/credentials, then re-run |
+| migrations | Every schema's ledger matches the migration files | `npm run db:migrate -- --dry-run`, then apply |
+| pg tooling | `pg_dump` + `pg_restore` work (native or WSL) | Install `postgresql-client`; backups need both |
+| backup directory | `BACKUP_DIR` is writable | Fix permissions or set `BACKUP_DIR` |
+| off-box backups | `BACKUP_UPLOAD_COMMAND` is set | Configure rclone/S3/scp — local-only is not a backup |
+| ops token | `OPS_HEALTH_TOKEN` is set and ≥32 chars | Generate one; otherwise `/metrics` and `/health/attention` return 404 |
+| trusted IPs | `MPESA_TRUSTED_IPS` / `MPESA_C2B_TRUSTED_IPS` are non-empty and valid | Populate Safaricom's published ranges; empty means callbacks are rejected 503 in production |
+| M-Pesa environment | `MPESA_ENVIRONMENT` matches `NODE_ENV` | A sandbox/production mismatch is called out explicitly |
+| M-Pesa callback | URL is set (and `https://` in production) | Safaricom requires a public HTTPS callback |
+| voucher key | `VOUCHER_ENCRYPTION_KEY` is 64 hex characters | Rotate with `scripts/rotate-encryption-key.js`, never by editing `.env` directly |
+| HTTP timeouts | headers < request, keep-alive ≥ headers, grace > 0 | Adjust the `HTTP_*`/`SHUTDOWN_GRACE_MS` values |
+| worker topology | `RUN_WORKERS_EMBEDDED` selects one mode | Match it to the units/containers actually running |
+
+Exit codes: `0` ready, `1` failures (or warnings with `--strict`), `2` the
+environment is too incomplete to load `config/env.js`. A migration that was
+edited after it was applied is reported as a **failure**, not a warning.
+
+### Staging drills
+
+Preflight proves configuration; drills prove behaviour. Run these once on
+staging before the first real go-live:
+
+1. **Migration drill** — `npm run db:migrate -- --dry-run` lists nothing
+   unexpected, then `npm run db:migrate` is a no-op on an up-to-date database.
+2. **Backup/restore drill** — follow section 2 to dump, verify the checksum,
+   restore into a scratch database, and check the ledger.
+3. **Metrics drill** — `curl -H "Authorization: Bearer $OPS_HEALTH_TOKEN"
+   https://staging.example.com/metrics` returns series, and Prometheus can
+   scrape the same URL inside the network.
+4. **Worker drill** — start exactly one topology and confirm each worker logs
+   its first pass once (not twice). Restart the app and confirm no duplicate
+   retention/notification runs.
+5. **Shutdown drill** — send `SIGTERM` during a slow request; the request
+   completes, then the process exits 0 within `SHUTDOWN_GRACE_MS`.
+
+---
+
 ## 1. Schema migrations
 
 ### How it works
@@ -408,6 +463,7 @@ Run only **one** retention process across the deployment.
 ## 6. Verification checklist after a deploy
 
 ```bash
+npm run preflight
 curl -fsS https://billing.example.com/health
 curl -fsS -H "Authorization: Bearer $OPS_HEALTH_TOKEN" \
   https://billing.example.com/health/attention
@@ -423,3 +479,67 @@ Also confirm:
 - The backup timer is enabled and the newest dump has a `.sha256` sidecar.
 - The off-box copy succeeded (check the upload command's own logs).
 - Retention logs show no unexpected deletions after a window change.
+
+---
+
+## 7. HTTP runtime hardening
+
+### Request correlation
+
+Every request gets an `X-Request-Id` response header. A caller-supplied value is
+kept only when it is 8–100 printable characters from `A-Za-z0-9._:-`; anything
+else is replaced with a UUID. The same id appears in the access log and in error
+responses, so an operator can go from a browser/API failure to the exact log
+line:
+
+```bash
+curl -i https://billing.example.com/health
+# X-Request-Id: 4f5c1f3a-...
+```
+
+Attach the id when escalating an incident. `x-powered-by` is disabled, and
+`Authorization`, `Cookie`, `Set-Cookie` and `x-ops-token` are redacted from
+logs.
+
+### Error responses
+
+Errors are JSON with a stable `code` and the request id:
+
+| Status | `code` | Cause |
+|---|---|---|
+| 400 | `INVALID_JSON` | Malformed JSON body |
+| 400 | `REQUEST_ABORTED` | Client disconnected mid-request |
+| 404 | `NOT_FOUND` | No route matched |
+| 413 | `PAYLOAD_TOO_LARGE` | Body exceeded the parser limit |
+| 415 | `UNSUPPORTED_ENCODING` | Unsupported charset/encoding |
+| 500 | `INTERNAL_ERROR` | Unexpected failure — details are logged, never returned |
+
+Body-parser failures no longer surface as 500s. Unexpected errors log the
+request id and a generic message is returned, so internals do not leak.
+
+### Timeouts and graceful shutdown
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HTTP_REQUEST_TIMEOUT_MS` | `30000` | Maximum time to receive a full request; `0` disables |
+| `HTTP_HEADERS_TIMEOUT_MS` | `15000` | Slowloris protection; must be below the request timeout |
+| `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `65000` | Idle keep-alive socket lifetime |
+| `SHUTDOWN_GRACE_MS` | `12000` | In-flight request grace period during shutdown |
+
+Keep `HTTP_KEEP_ALIVE_TIMEOUT_MS` slightly above your proxy's idle timeout
+(Nginx defaults to 60s) so the proxy, not the origin, closes idle connections.
+If a request exceeds the request timeout the client sees a reset/`504` from the
+proxy; raise the value only for genuinely long endpoints.
+
+On `SIGTERM`/`SIGINT` the process:
+
+1. Ignores repeated signals (no double shutdown).
+2. Clears every embedded worker interval so no new pass starts.
+3. Stops accepting connections and closes idle keep-alive sockets.
+4. Lets in-flight requests finish for up to `SHUTDOWN_GRACE_MS`.
+5. Closes the database pool and exits `0`; if the grace period expires it
+   force-closes sockets and exits `1` so the supervisor restarts it.
+
+Give the supervisor a stop timeout longer than the grace period (for example
+systemd `TimeoutStopSec=20` for a 12s grace) so a slow drain is not escalated to
+`SIGKILL` first.
