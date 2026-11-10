@@ -18,6 +18,11 @@ const logger = require('../utils/logger');
 
 const TABLE_NAME = /^(?:[a-z_][a-z0-9_]*\.)?[a-z_][a-z0-9_]*$/;
 
+function positiveInt(value, fallback) {
+    const parsed = Number.parseInt(value, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 async function tableExists(client, table) {
     if (!TABLE_NAME.test(table)) throw new Error(`Unsafe table name: ${table}`);
     const result = await client.query('SELECT to_regclass($1) AS name', [table]);
@@ -60,7 +65,8 @@ async function deleteByAge(client, { table, days, batchSize, ageColumn = 'create
 }
 
 async function runTenantRetention() {
-    const { batchSize, paymentEventDays, statusCheckDays, serviceNetworkJobDays, auditLogDays } = config.retention;
+    const { paymentEventDays, statusCheckDays, serviceNetworkJobDays, auditLogDays } = config.retention;
+    const batchSize = positiveInt(config.retention.batchSize, 5000);
     return withTransaction(async (client) => {
         const deleted = {};
         deleted.payment_events = await deleteTerminal(client, {
@@ -85,7 +91,8 @@ async function runTenantRetention() {
 }
 
 async function runPlatformRetention() {
-    const { batchSize, paymentEventDays, notificationDays, acsActionDays, auditLogDays } = config.retention;
+    const { paymentEventDays, notificationDays, acsActionDays, auditLogDays } = config.retention;
+    const batchSize = positiveInt(config.retention.batchSize, 5000);
     return registryTransaction(async (client) => {
         const deleted = {};
         deleted.payment_events = await deleteTerminal(client, {
@@ -149,7 +156,7 @@ function startRetentionWorker() {
         }
     };
     tick();
-    return setInterval(tick, config.retention.intervalMs);
+    return setInterval(tick, Math.max(60000, positiveInt(config.retention.intervalMs, 3600000)));
 }
 
 if (require.main === module) {

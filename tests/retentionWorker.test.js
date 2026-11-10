@@ -158,6 +158,17 @@ describe('retention passes', () => {
         expect(audit.params).toEqual([90, 1000]);
     });
 
+    test('clamps a non-positive batch size instead of deleting without a limit', async () => {
+        config.retention.batchSize = 0;
+        const client = makeClient();
+        withTransaction.mockImplementation((callback) => callback(client));
+
+        await runTenantRetention();
+
+        const payment = deleteQueries(client).find((query) => query.text.includes('payment_events'));
+        expect(payment.params[2]).toBe(5000);
+    });
+
     test('platform pass only deletes terminal platform rows', async () => {
         const client = makeClient();
         registryTransaction.mockImplementation((callback) => callback(client));
