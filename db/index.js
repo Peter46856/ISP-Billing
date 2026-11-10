@@ -15,6 +15,7 @@ const path = require('path');
 const { Pool } = require('pg');
 const config = require('../config/env');
 const tenancy = require('../utils/tenantContext');
+const migrations = require('./migrations');
 
 const SCHEMA_FILE_PATH = path.resolve(__dirname, 'schema.sql');
 
@@ -100,6 +101,7 @@ async function runSchemaMigration() {
         await client.query('BEGIN');
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended('hotspot-schema-migration', 0))");
         await client.query(schemaSql);
+        await migrations.runTenantMigrations(client);
         await client.query('COMMIT');
         // eslint-disable-next-line no-console
         console.log('[DB] Schema migration completed successfully (tables, indexes, triggers verified/created).');
@@ -124,6 +126,7 @@ async function initializeDatabase() {
         await registryTransaction(async client => {
             await client.query("SELECT pg_advisory_xact_lock(hashtextextended('hotspot-schema-migration', 0))");
             await client.query(fs.readFileSync(path.join(__dirname, 'platform.sql'), 'utf8'));
+            await migrations.runPlatformMigrations(client);
             await client.query(`INSERT INTO platform.tenants (slug, name, schema_name, legacy_config)
                 VALUES ('default', 'Existing ISP', 'public', TRUE) ON CONFLICT (schema_name) DO NOTHING`);
             // Owner enrollment is issued by the trusted local setup CLI.
@@ -180,6 +183,7 @@ async function migrateTenant(client, schema) {
     await client.query('REVOKE ALL ON SCHEMA "' + schema + '" FROM PUBLIC');
     await client.query("SELECT set_config('search_path', $1, true)", [schema + ', pg_catalog, pg_temp']);
     await client.query(fs.readFileSync(SCHEMA_FILE_PATH, 'utf8').replace('CREATE EXTENSION IF NOT EXISTS pgcrypto;', ''));
+    await migrations.runTenantMigrations(client);
     await client.query("SELECT set_config('search_path', 'public', true)");
 }
 
@@ -214,4 +218,5 @@ module.exports = {
     withTransaction,
     closeDatabase,
     healthCheck,
+    describeConnectionError,
 };

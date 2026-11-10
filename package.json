@@ -17,6 +17,7 @@
     "test:watch": "jest --watch",
     "lint": "eslint .",
     "db:backup": "node scripts/backup-database.js",
+    "db:migrate": "node scripts/migrate.js",
     "db:start:local": "node scripts/start-local-db.js",
     "start:local": "node scripts/start-local.js",
     "setup:platform": "node scripts/enable-platform.js",
