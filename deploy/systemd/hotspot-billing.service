@@ -9,6 +9,9 @@ User=hotspotbilling
 Group=hotspotbilling
 WorkingDirectory=/opt/hotspot-billing/app
 EnvironmentFile=/opt/hotspot-billing/app/.env
+# If you enable the separate hotspot-billing-*-worker.service units from this
+# directory, also set RUN_WORKERS_EMBEDDED=false in .env. Never run embedded
+# workers and the separate units at the same time (duplicate passes).
 ExecStart=/usr/bin/node /opt/hotspot-billing/app/server.js
 Restart=always
 RestartSec=5

@@ -11,7 +11,12 @@ RUN addgroup -S hotspot && adduser -S hotspot -G hotspot
 # the host node_modules, so native modules such as bcrypt are always resolved
 # for Alpine/Linux rather than being overwritten by a Windows/macOS copy.
 COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN apk add --no-cache postgresql-client \
+    && npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+
+# Backup output directory, pre-owned by the runtime user. A named volume
+# mounted here inherits this ownership when first created.
+RUN mkdir -p /app/backups && chown hotspot:hotspot /app/backups
 
 # Copy only the runtime tree. Never use `COPY . .`: it would bake .env and
 # other local state into the image and overwrite the Linux node_modules above.

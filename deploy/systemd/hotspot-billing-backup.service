@@ -1,0 +1,27 @@
+[Unit]
+Description=Hotspot Billing - Nightly Database Backup
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=oneshot
+User=hotspotbilling
+Group=hotspotbilling
+WorkingDirectory=/opt/hotspot-billing/app
+EnvironmentFile=/opt/hotspot-billing/app/.env
+# systemd creates this directory owned by the service user. The explicit
+# directory argument keeps backups here even if .env sets BACKUP_DIR.
+StateDirectory=hotspot-billing
+ExecStart=/usr/bin/node /opt/hotspot-billing/app/scripts/backup-database.js /var/lib/hotspot-billing/backups/
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=hotspot-billing-backup
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/hotspot-billing/app
+
+[Install]
+WantedBy=multi-user.target

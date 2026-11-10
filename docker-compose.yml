@@ -27,6 +27,8 @@ services:
       RUN_WORKERS_EMBEDDED: "false"
     ports:
       - "127.0.0.1:4000:4000" # bind to localhost only; Cloudflare Tunnel / Nginx fronts this
+    volumes:
+      - backups:/app/backups
     depends_on:
       postgres:
         condition: service_healthy
@@ -88,5 +90,45 @@ services:
     healthcheck:
       disable: true
 
+  notification-worker:
+    build: .
+    restart: unless-stopped
+    command: ["node", "workers/notificationWorker.js"]
+    env_file: .env
+    environment:
+      DB_HOST: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  whatsapp-worker:
+    build: .
+    restart: unless-stopped
+    command: ["node", "workers/whatsappWorker.js"]
+    env_file: .env
+    environment:
+      DB_HOST: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  retention-worker:
+    build: .
+    restart: unless-stopped
+    command: ["node", "workers/retentionWorker.js"]
+    env_file: .env
+    environment:
+      DB_HOST: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
 volumes:
   postgres_data:
+  backups:
