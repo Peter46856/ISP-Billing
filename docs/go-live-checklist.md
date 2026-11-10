@@ -490,7 +490,7 @@ The `CI / test` job must show:
 
 - `npm ci` from the committed lockfile.
 - `npm audit --omit=dev --audit-level=moderate` with 0 findings.
-- `npm run test:coverage` running **38 suites / 384 tests**, including the 6
+- `npm run test:coverage` running **38 suites / 390 tests**, including the 6
   real-Postgres integration tests (they are skipped if `TEST_DATABASE_URL` is
   missing, which would silently weaken CI).
 - Coverage thresholds met.
@@ -564,7 +564,7 @@ matching `.env`.
 | Metrics drill | | | scrape + target UP | | |
 | Worker drill | | | one topology, one pass | | |
 | Shutdown drill | | | `Shutdown complete`, exit 0 | | |
-| CI run | | | 384 tests, coverage, audit | | |
+| CI run | | | 390 tests, coverage, audit | | |
 | Production cutover | | | smoke tests | | |
 
 ## Appendix B — command index

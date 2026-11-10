@@ -7,14 +7,18 @@ In multi-ISP mode, each admin chooses a username/password using a one-time invit
 ## Included workflows
 
 - Overview shows loaded subscriber counts, active plans and payment exceptions. Bounded results are labelled; these are not global revenue or availability metrics.
-- Subscribers: page through contacts, create a subscriber, open services, and add a draft service using an active plan.
+- Subscribers: page through contacts and onboard a customer in one form that creates the subscriber, an active-plan service, the permanent PayBill account and an optional PPPoE login. The PayBill account is the PPPoE username. Router and password fields are optional; leave the router blank to configure it later. Existing contacts can still be opened to add another draft service and manage it.
 - Service plans: list and create active plans with price, upload/download rate and duration.
 - Invoices & receipts: select a subscriber, issue an immutable invoice, record confirmed cash, associate an eligible successful unvouchered transaction, allocate partial/full payment, and inspect allocation history and balances.
 - Payments: page through transaction outcomes.
-- Network: read registered router inventory and RADIUS accounting state.
+- Network: register routers and inspect RADIUS accounting state; per service, configure the PPPoE login and queue activation or suspension. Configuration saves the login; activation is a separate queued worker job, so "queued" is not "connected".
+- Payment settings: configure per-ISP M-Pesa Daraja or aggregator credentials and enable or disable each adapter.
+- PayBill receipts, fraud review, payment exceptions, CPE/TR-069 and the software subscription have their own views.
 - Payment exceptions: read latest REVIEW events. Resolution remains in the existing audited API workflow.
 
-The billing selector loads up to 200 subscribers; invoice, receipt and allocation lists show the latest 200 records. Subscriber/payment directory pages load 50 at a time. Larger billing directories, search and expanded history navigation are subsequent improvements. Network configuration/activation, gateway settings, exception resolution, plan editing, reversal operations and user/RBAC management are not exposed by this initial portal.
+The billing selector loads up to 200 subscribers; invoice, receipt and allocation lists show the latest 200 records. Subscriber/payment directory pages load 50 at a time. Larger billing directories, search and expanded history navigation are subsequent improvements. Exception resolution, plan editing, reversal operations and granular staff permissions are not exposed by this portal.
+
+Creating a subscriber with a plan produces a service and permanent PayBill account but does not contact the router. Leave the optional router and password fields blank to configure the PPPoE login later from **Manage service**. Router changes are applied by the worker, not by the form.
 
 ## Financial actions
 

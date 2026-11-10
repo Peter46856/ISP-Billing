@@ -4,6 +4,7 @@ const express = require('express');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const config = require('../config/env');
+const { decryptSecret } = require('../utils/crypto');
 const { query, withTransaction } = require('../db');
 const routes = require('../routes/adminRoutes');
 const id = '12345678-1234-4234-8234-123456789012';
@@ -41,6 +42,78 @@ test('audit failure prevents subscriber creation from reporting success', async 
     client.query.mockResolvedValueOnce({ rows: [{ id }] }).mockRejectedValueOnce(new Error('audit unavailable'));
     const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({ external_reference: 'x', display_name: 'Example', phone: '0712345678' });
     expect(res.status).toBe(500);
+});
+test('onboarding creates the subscriber, plan, permanent account and PPPoE login atomically', async () => {
+    const serviceId = '12345678-1234-4234-8234-123456789014';
+    client.query
+        .mockResolvedValueOnce({ rows: [{ id }] })
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 1, plan_name: 'Home 10M', speed_limit_up_down: '5M/10M' }] })
+        .mockResolvedValueOnce({ rows: [{ id: serviceId, billing_account: 'P0000000001', status: 'DRAFT', access_type: 'PPPOE' }] })
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id, radius_enabled: false }] })
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({});
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', nas_id: id, password: 'access-secret',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.service.billing_account).toBe('P0000000001');
+    expect(res.body.network).toEqual({
+        nas_id: id, username: 'P0000000001', profile_name: 'Home 10M', auth_mode: 'LOCAL',
+    });
+    expect(client.query.mock.calls[3][1]).toEqual([id, expect.any(String), 'PPPOE', 1]);
+    expect(client.query.mock.calls[6][1][2]).toBe('P0000000001');
+    expect(decryptSecret(client.query.mock.calls[6][1][3])).toBe('access-secret');
+    expect(JSON.stringify(res.body)).not.toContain('access-secret');
+});
+test('PPPoE onboarding with a router requires a password before any database work', async () => {
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', nas_id: id,
+    });
+    expect(res.status).toBe(400);
+    expect(withTransaction).not.toHaveBeenCalled();
+});
+test('Hotspot onboarding creates a service without a PPPoE configuration', async () => {
+    client.query
+        .mockResolvedValueOnce({ rows: [{ id }] })
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 1, plan_name: 'Hotspot 1H', speed_limit_up_down: '2M/2M' }] })
+        .mockResolvedValueOnce({ rows: [{ id, billing_account: 'P0000000002', status: 'DRAFT', access_type: 'HOTSPOT' }] })
+        .mockResolvedValueOnce({});
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-2', display_name: 'Bob', phone: '0712345678',
+        plan_id: 1, access_type: 'HOTSPOT', nas_id: id, password: 'ignored-secret',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.network).toBeNull();
+    expect(client.query).toHaveBeenCalledTimes(5);
+});
+test('onboarding an inactive plan rolls back the subscriber', async () => {
+    client.query
+        .mockResolvedValueOnce({ rows: [{ id }] })
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({ rowCount: 0 });
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-3', display_name: 'Carol', phone: '0712345678',
+        plan_id: 99, access_type: 'PPPOE',
+    });
+    expect(res.status).toBe(409);
+});
+test('subscriber detail returns plan, amount due and PPPoE username', async () => {
+    query.mockResolvedValueOnce({ rowCount: 1, rows: [{ id, display_name: 'Alice' }] })
+        .mockResolvedValueOnce({ rows: [{
+            id: '12345678-1234-4234-8234-123456789014', billing_account: 'P0000000001',
+            plan_name: 'Home 10M', outstanding_minor: '250000', pppoe_username: 'P0000000001',
+        }] });
+    const res = await request(app()).get(`/admin/subscribers/${id}`).set('Authorization', auth());
+    expect(res.status).toBe(200);
+    expect(res.body.services[0]).toMatchObject({
+        plan_name: 'Home 10M', outstanding_minor: '250000', pppoe_username: 'P0000000001',
+    });
+    expect(query.mock.calls[1][0]).not.toContain('encrypted_password');
 });
 test.each(['HOTSPOT', 'PPPOE'])('creates an audited draft %s service without network commands', async access_type => {
     client.query.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 1 })

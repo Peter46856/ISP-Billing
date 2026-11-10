@@ -49,18 +49,27 @@ There are no router-edit/delete/credential-rotation endpoints in this release.
 
 ## Configure a draft PPPoE service
 
-Create a subscriber and PPPOE service through the subscriber APIs first.
+Create a subscriber and PPPOE service through the subscriber APIs first, or in
+one step with `POST /subscribers` and a `plan_id` (see subscribers.md). The
+one-step onboarding sets the PPPoE username to the permanent PayBill account and
+can create this configuration immediately when `nas_id` and `password` are given.
+
+To configure an existing draft service instead:
 `POST /services/{service-uuid}/network`
 
 ```json
 {
   "nas_id": "00000000-0000-4000-8000-000000000001",
-  "username": "customer-0001",
+  "username": "P0000000001",
   "password": "REPLACE_WITH_SUBSCRIBER_ACCESS_PASSWORD",
   "profile_name": "Plan-2M",
   "reason": "Configured from the approved customer service order"
 }
 ```
+
+Use the service's permanent billing account as the username so the subscriber
+has one identifier for both PayBill and PPPoE. The admin portal pre-fills it; an
+override exists for migrations but creates a second identifier to support.
 
 Only DRAFT PPPOE services with an active pricing plan may be configured. The API
 stores the encrypted access password and snapshots the plan speed at configuration
@@ -80,7 +89,7 @@ the password. The application does not send customer onboarding messages yet.
 {"action":"ACTIVATE","reason":"Manual activation approved after customer onboarding"}
 ```
 
-Actions are ACTIVATE or SUSPEND, with a 10–1000 character reason. Activation is
+Actions are ACTIVATE or SUSPEND, with a 10ï¿½1000 character reason. Activation is
 accepted from DRAFT, SUSPENDED or ERROR; suspension from ACTIVE or ERROR. This is
 manual operator authorization, not automated payment entitlement or recurring billing.
 The API does not infer a paid PPPoE subscription from a Hotspot voucher.

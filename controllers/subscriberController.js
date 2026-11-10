@@ -1,9 +1,16 @@
 'use strict';
+const crypto = require('crypto');
 const { query, withTransaction } = require('../db');
+const { encryptSecret } = require('../utils/crypto');
 const { normalizeKenyanPhone } = require('../utils/phoneNormalizer');
 const logger = require('../utils/logger');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACCESS_TYPES = ['HOTSPOT', 'PPPOE'];
+const AUTH_MODES = ['LOCAL', 'RADIUS'];
 const text = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+const optionalText = (value, max) => value === undefined || value === null || value === ''
+    ? null
+    : (text(value, max) ? value.trim() : undefined);
 function problem(message, status) { return Object.assign(new Error(message), { status }); }
 function error(res, err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Reference already exists.' });
@@ -14,6 +21,40 @@ async function audit(client, req, action, type, id, details) {
     await client.query(`INSERT INTO admin_audit_log (admin_username, action, resource_type, resource_id, details_json, ip_address)
         VALUES ($1, $2, $3, $4, $5, $6)`, [req.admin.sub, action, type, id, JSON.stringify(details), req.ip]);
 }
+function onboardingInput(body) {
+    // Onboarding is opt-in: without plan_id the endpoint behaves exactly as
+    // before and creates a contact only, preserving existing clients.
+    if (body.plan_id === undefined || body.plan_id === null || body.plan_id === '') return null;
+    const planId = Number(body.plan_id);
+    if (!Number.isSafeInteger(planId) || planId < 1 || planId > 2147483647 || !ACCESS_TYPES.includes(body.access_type)) {
+        throw problem('A valid plan_id and HOTSPOT or PPPOE access_type are required to onboard a service.', 400);
+    }
+    const serviceReference = optionalText(body.service_reference, 100);
+    if (serviceReference === undefined) throw problem('Invalid service reference.', 400);
+    let network = null;
+    if (body.access_type === 'PPPOE') {
+        const nasId = body.nas_id;
+        const password = typeof body.password === 'string' ? body.password : '';
+        const wantsNetwork = (nasId !== undefined && nasId !== null && nasId !== '') || password.length > 0;
+        if (wantsNetwork) {
+            if (!uuid.test(nasId) || password.length === 0 || password.length > 128) {
+                throw problem('A valid nas_id and PPPoE password are required to configure the router now.', 400);
+            }
+            const profileName = optionalText(body.profile_name, 100);
+            if (profileName === undefined) throw problem('Invalid PPP profile name.', 400);
+            const authMode = body.auth_mode || 'LOCAL';
+            if (!AUTH_MODES.includes(authMode)) throw problem('auth_mode must be LOCAL or RADIUS.', 400);
+            network = { nasId, password, profileName, authMode };
+        }
+    }
+    return {
+        planId,
+        accessType: body.access_type,
+        serviceReference: serviceReference || 'SRV-' + crypto.randomBytes(6).toString('hex'),
+        network,
+    };
+}
+
 async function createSubscriber(req, res) {
     const { external_reference, display_name, email = null } = req.body || {};
     if (!text(external_reference, 100) || !text(display_name, 200) ||
@@ -23,15 +64,52 @@ async function createSubscriber(req, res) {
     let phone;
     try { phone = normalizeKenyanPhone(req.body.phone); }
     catch (_err) { return res.status(400).json({ error: 'Invalid subscriber phone.' }); }
+    let onboarding;
+    try { onboarding = onboardingInput(req.body || {}); }
+    catch (err) { return error(res, err); }
     try {
-        const subscriber = await withTransaction(async client => {
-            const result = await client.query(`INSERT INTO subscribers (external_reference, display_name, phone, email)
+        const result = await withTransaction(async client => {
+            const subscriberResult = await client.query(`INSERT INTO subscribers (external_reference, display_name, phone, email)
                 VALUES ($1, $2, $3, $4) RETURNING id, external_reference, display_name, phone, email, created_at`,
             [external_reference.trim(), display_name.trim(), phone, email]);
-            await audit(client, req, 'CREATE_SUBSCRIBER', 'subscribers', result.rows[0].id, { external_reference: external_reference.trim() });
-            return result.rows[0];
+            const subscriber = subscriberResult.rows[0];
+            await audit(client, req, 'CREATE_SUBSCRIBER', 'subscribers', subscriber.id, onboarding
+                ? { external_reference: external_reference.trim(), plan_id: onboarding.planId, access_type: onboarding.accessType }
+                : { external_reference: external_reference.trim() });
+            if (!onboarding) return { subscriber };
+
+            const plan = await client.query('SELECT id, plan_name, speed_limit_up_down FROM pricing_plans WHERE id = $1 AND is_active = TRUE FOR SHARE', [onboarding.planId]);
+            if (!plan.rowCount) throw problem('An active plan is required.', 409);
+            const serviceResult = await client.query(`INSERT INTO subscriber_services (subscriber_id, service_reference, access_type, plan_id)
+                VALUES ($1, $2, $3, $4) RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, created_at`,
+            [subscriber.id, onboarding.serviceReference, onboarding.accessType, onboarding.planId]);
+            const service = serviceResult.rows[0];
+            await audit(client, req, 'CREATE_SERVICE', 'subscriber_services', service.id, {
+                subscriber_id: subscriber.id, plan_id: onboarding.planId, access_type: onboarding.accessType,
+                billing_account: service.billing_account, source: 'SUBSCRIBER_ONBOARDING',
+            });
+
+            let network = null;
+            if (onboarding.network) {
+                const nas = await client.query('SELECT id, radius_enabled FROM network_access_servers WHERE id = $1 FOR SHARE', [onboarding.network.nasId]);
+                if (!nas.rowCount) throw problem('Router not found.', 404);
+                if (onboarding.network.authMode === 'RADIUS' && !nas.rows[0].radius_enabled) throw problem('Enable the NAS RADIUS binding first.', 409);
+                // The permanent PayBill account is the PPPoE username by design.
+                const username = service.billing_account;
+                const profileName = onboarding.network.profileName || plan.rows[0].plan_name;
+                await client.query(`INSERT INTO service_network_configs (service_id, nas_id, username, encrypted_password, profile_name, expected_rate, auth_mode)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [service.id, onboarding.network.nasId, username, encryptSecret(onboarding.network.password),
+                    profileName, plan.rows[0].speed_limit_up_down, onboarding.network.authMode]);
+                await audit(client, req, 'CONFIGURE_PPPOE', 'subscriber_services', service.id, {
+                    nas_id: onboarding.network.nasId, username, profile_name: profileName,
+                    auth_mode: onboarding.network.authMode, source: 'SUBSCRIBER_ONBOARDING',
+                });
+                network = { nas_id: onboarding.network.nasId, username, profile_name: profileName, auth_mode: onboarding.network.authMode };
+            }
+            return { subscriber, service, network };
         });
-        return res.status(201).json({ subscriber });
+        return res.status(201).json(result);
     } catch (err) { return error(res, err); }
 }
 async function listSubscribers(req, res) {
@@ -49,8 +127,14 @@ async function getSubscriber(req, res) {
     try {
         const subscriber = await query('SELECT id, external_reference, display_name, phone, email, created_at FROM subscribers WHERE id = $1', [req.params.id]);
         if (!subscriber.rowCount) return res.status(404).json({ error: 'Subscriber not found.' });
-        const services = await query(`SELECT id, billing_account, service_reference, access_type, plan_id, status, created_at
-            FROM subscriber_services WHERE subscriber_id = $1 ORDER BY created_at, id`, [req.params.id]);
+        const services = await query(`SELECT s.id, s.billing_account, s.service_reference, s.access_type, s.plan_id,
+                p.plan_name, p.price_kes, p.speed_limit_up_down, s.status, s.created_at,
+                c.username AS pppoe_username,
+                (SELECT COALESCE(SUM(i.outstanding_minor), 0)::text FROM billing_invoice_balances i WHERE i.service_id = s.id) AS outstanding_minor
+            FROM subscriber_services s
+            JOIN pricing_plans p ON p.id = s.plan_id
+            LEFT JOIN service_network_configs c ON c.service_id = s.id
+            WHERE s.subscriber_id = $1 ORDER BY s.created_at, s.id`, [req.params.id]);
         return res.json({ subscriber: subscriber.rows[0], services: services.rows });
     } catch (err) { return error(res, err); }
 }

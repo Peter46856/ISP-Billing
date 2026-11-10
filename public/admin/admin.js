@@ -50,27 +50,86 @@
     }
     function modal(title, help, fields, submit, saveLabel = 'Save', afterSave) {
         $('form-title').textContent = title; $('form-help').textContent = help; $('fields').replaceChildren(); $('form-error').textContent = ''; $('save').textContent = saveLabel;
+        const labels = [];
         fields.forEach(f => {
             const label = el('label', f.label); const input = el(f.type === 'select' ? 'select' : f.type === 'textarea' ? 'textarea' : 'input');
             input.id = 'field-' + f.name; label.htmlFor = input.id; input.name = f.name; input.required = f.required !== false;
             if (input.tagName === 'INPUT') input.type = f.type;
             if (f.options) f.options.forEach(([value, text]) => { const o = el('option', text); o.value = value; input.append(o); });
-            ['min', 'max', 'step', 'maxLength', 'minLength', 'pattern', 'placeholder', 'autocomplete'].forEach(attr => { if (f[attr] !== undefined) input[attr] = f[attr]; });
+            ['min', 'max', 'step', 'maxLength', 'minLength', 'pattern', 'placeholder', 'autocomplete', 'readOnly'].forEach(attr => { if (f[attr] !== undefined) input[attr] = f[attr]; });
             if (f.value !== undefined) input.value = f.value;
-            label.append(input); $('fields').append(label);
+            if (f.when) { label.dataset.whenField = f.when.field; label.dataset.whenValue = String(f.when.equals); }
+            label.append(input); labels.push(label); $('fields').append(label);
         });
+        function applyConditions() {
+            labels.forEach(label => {
+                if (!label.dataset.whenField) return;
+                const control = $('field-' + label.dataset.whenField);
+                const visible = !control || control.value === label.dataset.whenValue;
+                label.hidden = !visible;
+                const input = label.querySelector('input, select, textarea');
+                if (input) input.disabled = !visible;
+            });
+        }
+        $('fields').onchange = applyConditions; $('fields').oninput = applyConditions; applyConditions();
         $('action-form').onsubmit = async event => {
             event.preventDefault(); if (saving) return;
             saving = true; $('save').disabled = true; $('close-dialog').disabled = true; $('form-error').textContent = '';
-            try { const result = await submit(Object.fromEntries(new FormData($('action-form')))); if (result?.invitation_token) invitationLinks.set(result.invitation_id,result); if (token) { $('form-dialog').close(); await (afterSave ? afterSave() : load()); if (!token) return; notice('Saved successfully.'); if (result?.invitation_token) showInvitation(result); } }
-            catch (err) { $('form-error').textContent = err.message + ' If the result is uncertain, retry this same form before starting another operation.'; }
+            try {
+                const result = await submit(Object.fromEntries(new FormData($('action-form'))));
+                if (result?.invitation_token) invitationLinks.set(result.invitation_id,result);
+                if (token) {
+                    $('form-dialog').close();
+                    const message = afterSave ? await afterSave(result) : await load();
+                    if (!token) return;
+                    notice(typeof message === 'string' ? message : 'Saved successfully.');
+                    if (result?.invitation_token) showInvitation(result);
+                }
+            } catch (err) { $('form-error').textContent = err.message + ' If the result is uncertain, retry this same form before starting another operation.'; }
             finally { saving = false; $('save').disabled = false; $('close-dialog').disabled = false; }
         };
         $('form-dialog').showModal();
     }
     const reason = () => field('reason', 'Reason / ownership verification', 'textarea', { maxLength: 1000, minLength: 10 });
     const amount = () => field('amount_minor', 'Amount in KES minor units (10000 = KES 100.00)', 'text', { pattern: '[1-9][0-9]{0,11}', maxLength: 12, placeholder: '10000' });
-    function createSubscriber() { modal('Add subscriber', 'Create a customer contact. A phone number does not establish payment ownership.', [field('external_reference', 'Customer reference', 'text', { maxLength: 100 }), field('display_name', 'Full name', 'text', { maxLength: 200 }), field('phone', 'Kenyan phone number', 'tel'), field('email', 'Email', 'email', { required: false })], data => api('/subscribers', 'POST', { ...data, email: data.email || null })); }
+    async function createSubscriber() {
+        try {
+            const [planData, routerData] = await Promise.all([api('/plans'), api('/routers')]);
+            const active = planData.plans.filter(p => p.is_active);
+            if (!active.length) return notice('Create an active service plan first.', true);
+            const routers = routerData.routers;
+            modal('Add subscriber', 'Creates the customer, their service plan, permanent PayBill account and optional PPPoE login in one step. The PayBill account is also the PPPoE username. Router changes are queued separately and are not applied by this form.', [
+                field('external_reference', 'Customer reference', 'text', { maxLength: 100 }),
+                field('display_name', 'Full name', 'text', { maxLength: 200 }),
+                field('phone', 'Kenyan phone number', 'tel'),
+                field('email', 'Email', 'email', { required: false }),
+                field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name + ' — KES ' + p.price_kes]) }),
+                field('access_type', 'Access type', 'select', { value: 'PPPOE', options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }),
+                field('service_reference', 'Service reference (optional)', 'text', { required: false, maxLength: 100, placeholder: 'Generated when blank' }),
+                field('nas_id', 'Router (optional)', 'select', { required: false, options: [['', 'Configure router later'], ...routers.map(r => [r.id, r.name])], when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('password', 'PPPoE password (required when a router is selected)', 'password', { required: false, maxLength: 128, autocomplete: 'new-password', when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('profile_name', 'RouterOS PPP profile (optional)', 'text', { required: false, maxLength: 100, placeholder: 'Defaults to the plan name', when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('auth_mode', 'Authentication mode', 'select', { value: 'LOCAL', options: [['LOCAL', 'Router local PPP secret'], ['RADIUS', 'RADIUS bridge']], when: { field: 'access_type', equals: 'PPPOE' } })
+            ], d => {
+                const body = { ...d, email: d.email || null, plan_id: Number(d.plan_id) };
+                if (!d.service_reference) delete body.service_reference;
+                if (d.access_type === 'PPPOE' && d.nas_id) {
+                    if (!d.password) throw new Error('Enter the subscriber PPPoE password.');
+                    body.nas_id = d.nas_id; body.password = d.password; body.auth_mode = d.auth_mode;
+                    if (d.profile_name) body.profile_name = d.profile_name;
+                } else {
+                    delete body.nas_id; delete body.password; delete body.profile_name; delete body.auth_mode;
+                }
+                return api('/subscribers', 'POST', body);
+            }, 'Create subscriber', async result => {
+                if (result.service) {
+                    await subscriberDetail(result.subscriber);
+                    return 'Subscriber created. PayBill account / PPPoE username: ' + result.service.billing_account;
+                }
+                return 'Subscriber created.';
+            });
+        } catch (err) { notice(err.message, true); }
+    }
     function createPlan() { modal('Add service plan', 'The plan becomes available for new purchases immediately.', [field('plan_name', 'Plan name'), field('price_kes', 'Price in KES', 'number', { min: 0, step: '0.01' }), field('speed_limit_up_down', 'Upload / download rate', 'text', { placeholder: '5M/10M', pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?' }), field('session_duration_mins', 'Duration in minutes', 'number', { min: 1, step: 1 }),field('data_cap_bytes','Hotspot data cap in bytes (blank = unlimited)','text',{required:false,pattern:'[0-9]{1,18}',placeholder:'1000000000 = 1 GB'})], d => api('/plans', 'POST', { ...d, data_cap_bytes:d.data_cap_bytes||null, price_kes: Number(d.price_kes), session_duration_mins: Number(d.session_duration_mins), is_active: true })); }
     function packageForm(row) { modal(row ? 'Edit software package' : 'Create software package', 'Amounts are in minor units: 10000 means KES 100.00. An ISP is charged the base fee plus the active Hotspot and PPPoE client counts captured when its invoice is issued.', [field('name','Package name','text',{value:row?.name||'',maxLength:100}),field('monthly_base_minor','Monthly base fee','number',{value:row?.monthly_base_minor||0,min:0,step:1}),field('hotspot_client_minor','Per active Hotspot client','number',{value:row?.hotspot_client_minor||0,min:0,step:1}),field('pppoe_client_minor','Per active PPPoE client','number',{value:row?.pppoe_client_minor||0,min:0,step:1}),field('grace_days','Grace days','number',{value:row?.grace_days??7,min:0,max:90,step:1}),field('is_active','Available for assignment','select',{options:[['true','Active'],['false','Inactive']]})],d=>api('/subscription-packages'+(row?'/'+row.id:''),row?'PATCH':'POST',{...d,monthly_base_minor:Number(d.monthly_base_minor),hotspot_client_minor:Number(d.hotspot_client_minor),pppoe_client_minor:Number(d.pppoe_client_minor),grace_days:Number(d.grace_days),is_active:d.is_active==='true'})); }
     async function mapCpe(tenant) { try { const data=await api('/tenants/'+tenant.id+'/acs-services'); if(!data.services.length)return notice('This ISP has no PPPoE services to map to a CPE.',true); modal('Map CPE for '+tenant.name,'The ACS device is verified before it is assigned. A CPE can belong to only one ISP service.',[field('service_id','PPPoE service','select',{options:data.services.map(s=>[s.id,[s.service_reference,s.billing_account,s.display_name].filter(Boolean).join(' — ')])}),field('acs_device_id','GenieACS device ID','text',{maxLength:512,placeholder:'e.g. OUI-ProductClass-Serial'}),field('label','CPE label','text',{maxLength:200,placeholder:'Customer router'}),reason()],d=>api('/acs/devices','POST',{...d,tenant_id:tenant.id})); } catch(err) { notice(err.message,true); } }
@@ -126,7 +185,7 @@
                 },true));
                 if(!n.nas_id&&n.status==='DRAFT')actions.append(button('Configure PPPoE',()=>{
                     if(!routers.routers.length)return notice('Add a router under Routers & network first.',true);
-                    modal('Configure PPPoE','Use an existing RouterOS PPP profile whose rate matches this plan. RADIUS mode also requires a deployed bridge and a bound NAS.',[field('nas_id','Router','select',{options:routers.routers.map(r=>[r.id,r.name])}),field('username','Subscriber PPPoE username'),field('password','Subscriber PPPoE password','password',{autocomplete:'new-password'}),field('profile_name','Existing RouterOS PPP profile'),field('auth_mode','Authentication mode','select',{options:[['LOCAL','Router local PPP secret'],['RADIUS','RADIUS bridge']]}),reason()],d=>api('/services/'+service.id+'/network','POST',d),'Save configuration',()=>serviceDetail(customer,service));
+                    modal('Configure PPPoE','Use an existing RouterOS PPP profile whose rate matches this plan. The username defaults to the permanent PayBill account. RADIUS mode also requires a deployed bridge and a bound NAS.',[field('nas_id','Router','select',{options:routers.routers.map(r=>[r.id,r.name])}),field('username','Subscriber PPPoE username (defaults to PayBill account)','text',{value:service.billing_account,maxLength:64,pattern:'[a-zA-Z0-9_.@-]+'}),field('password','Subscriber PPPoE password','password',{autocomplete:'new-password'}),field('profile_name','Existing RouterOS PPP profile'),field('auth_mode','Authentication mode','select',{options:[['LOCAL','Router local PPP secret'],['RADIUS','RADIUS bridge']]}),reason()],d=>api('/services/'+service.id+'/network','POST',d),'Save configuration',()=>serviceDetail(customer,service));
                 }));
                 if(n.nas_id){p.append(el('p','Username: '+n.username+' · Profile: '+n.profile_name+' · Authentication: '+n.auth_mode));
                     for(const action of ['ACTIVATE','SUSPEND'])if((action==='ACTIVATE'?['DRAFT','SUSPENDED','ERROR']:['ACTIVE','ERROR']).includes(n.status))actions.append(button(action==='ACTIVATE'?'Activate service':'Suspend service',()=>modal('Queue '+action.toLowerCase(),'A worker applies this change to the router. Queued does not mean completed; refresh this service to inspect the job result. Activation clears only the manual hold. An administrative hold or an unpaid invoice stays in force.',[reason()],d=>api('/services/'+service.id+'/network-state','POST',{...d,action}),'Queue change',()=>serviceDetail(customer,service)),true));
@@ -151,7 +210,8 @@
                 if (!active.length) return notice('Create an active service plan first.', true);
                 modal('Add service', 'New services begin as drafts. Network activation is a separate operation.', [field('service_reference', 'Service reference'), field('access_type', 'Access type', 'select', { options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }), field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name]) })], d => api('/subscribers/' + row.id + '/services', 'POST', { ...d, plan_id: Number(d.plan_id) }));
             }));
-            container.append(table([['Service', r => r.service_reference], ['Access', r => r.access_type], ['Status', r => badge(r.status)], ['Billing account', r => r.billing_account], ['Manage', r => button('Manage service',()=>serviceDetail(row,r),true)]], data.services, 'No services yet. Add a service to begin billing.'));
+            container.append(el('p','PayBill accounts are permanent. For PPPoE services the account number is also the PPPoE username. Amount due is the sum of outstanding invoices.', 'muted'));
+            container.append(table([['Service', r => r.service_reference], ['Plan', r => r.plan_name], ['Access', r => r.access_type], ['PPPoE user', r => r.pppoe_username || '—'], ['Status', r => badge(r.status)], ['Amount due', r => money(r.outstanding_minor)], ['PayBill account', r => r.billing_account], ['Manage', r => button('Manage service',()=>serviceDetail(row,r),true)]], data.services, 'No services yet. Add a service to begin billing.'));
             $('content').replaceChildren(button('Back to subscribers', () => load(), true), container);
         } catch (err) { notice(err.message, true); }
     }

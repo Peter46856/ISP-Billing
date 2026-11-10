@@ -27,8 +27,52 @@ format. Email is optional and is not verified. Duplicate references return 409.
 Create operations and their audit entry commit together; audit failure rolls back.
 
 `GET /subscribers?limit=50&offset=0` lists contacts (maximum limit 200).
-`GET /subscribers/{subscriber-uuid}` returns contact and draft service records.
-Subscriber data is private admin information; no public contact endpoints exist.
+`GET /subscribers/{subscriber-uuid}` returns contact records plus each service's
+plan name, plan price, rate, PPPoE username and outstanding invoice balance.
+Passwords are never returned. Subscriber data is private admin information; no
+public contact endpoints exist.
+
+## Onboard a subscriber and service in one step
+
+Adding `plan_id` to `POST /subscribers` creates the subscriber, an active-plan
+service, the permanent PayBill account and, optionally, the PPPoE login in a
+single transaction. Omitting `plan_id` keeps the contact-only behaviour above.
+
+```json
+{
+  "external_reference": "CUSTOMER-0001",
+  "display_name": "Example Customer",
+  "phone": "0712345678",
+  "email": "customer@example.com",
+  "plan_id": 1,
+  "access_type": "PPPOE",
+  "nas_id": "00000000-0000-4000-8000-000000000001",
+  "password": "subscriber-chosen-secret",
+  "profile_name": "Home 10M",
+  "auth_mode": "LOCAL"
+}
+```
+
+`access_type` must be `HOTSPOT` or `PPPOE`. The plan must exist and be active;
+an inactive or missing plan returns 409 and rolls the subscriber back.
+`service_reference` is optional and generated when blank.
+
+For PPPoE, the generated billing account (`P` plus ten digits) is used as the
+PPPoE username. There is no separate username field: the PayBill account and the
+network login are the same identifier. `profile_name` defaults to the plan name
+and `auth_mode` is `LOCAL` or `RADIUS` (RADIUS requires the NAS to be bound).
+
+Router configuration is optional at this stage. Supply both `nas_id` and
+`password` to create the PPPoE secret configuration immediately; omit them to
+create the service only and configure the router later through
+[PPPoE provisioning](pppoe-provisioning.md). Hotspot onboarding never creates a
+PPPoE configuration and ignores the network fields.
+
+The response returns `subscriber`, the new `service` (including `billing_account`)
+and `network` when a PPPoE login was created. Audit entries for
+`CREATE_SUBSCRIBER`, `CREATE_SERVICE` and `CONFIGURE_PPPOE` commit with the same
+transaction. Creating the subscriber does not contact the router: network
+changes are queued as service jobs and applied by the worker.
 
 ## Record a service
 
@@ -75,10 +119,11 @@ the new service provisioning lifecycle applies only to PPPoE.
 
 ## Next integration work
 
-Add service policy snapshots, NAS/device inventory, PPPoE credentials and centralized
-AAA authorization/accounting. Then implement explicit service activation/suspension
-with durable network commands. Billing accounts, invoices, portal login, verified
-subscriber identity and RBAC remain separate work.
+PPPoE credentials, NAS inventory and opt-in billing policies now exist. See
+[PPPoE provisioning](pppoe-provisioning.md), [subscriber renewal](subscriber-renewal.md)
+and [reconciliation](reconciliation.md). Remaining work is centralized AAA
+accounting, verified subscriber identity, granular staff permissions and router
+setup artifact generation.
 
 Tests cover HTTP authentication/validation, audit failures and association rules
 using mocked PostgreSQL. Migration constraints, row locking and concurrent database
