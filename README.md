@@ -145,18 +145,17 @@ rotation and pre-flight procedure.
 ## Monitoring
 
 - `GET /health` — wire this into your reverse proxy's upstream health check, Docker's `HEALTHCHECK`, or an external uptime monitor. Returns `503` if the database is unreachable.
+- `GET /health/attention` — token-protected operator check; returns `503` plus a JSON report when something needs attention (stuck payments, queue failures). Hidden with `404` when `OPS_HEALTH_TOKEN` is empty.
+- `GET /metrics` — token-protected Prometheus text exposition: HTTP counters/latency histogram, process memory/uptime, database health, and per-schema payment/provisioning/notification backlogs. Hidden with `404` when `OPS_HEALTH_TOKEN` is empty. See [`docs/operations.md`](docs/operations.md#4-metrics-and-alerting) for scrape config and alert rules.
 - Structured JSON logs (pino) — ship `journalctl -u hotspot-billing -o json` or the Docker container's stdout to your log aggregator of choice (Loki, CloudWatch, etc.). Secrets are redacted automatically.
 - `GET /api/admin/provisioning-queue` (authenticated) — surfaces any voucher stuck retrying or permanently failed router provisioning, for manual operator follow-up.
 - `GET /api/admin/transactions?status=PENDING` — spot-check for transactions not resolving.
 
 ## Backup & migration strategy
 
-- **Database backups**: schedule `pg_dump` nightly, e.g. via cron:
-  ```bash
-  0 2 * * * pg_dump -U hotspot_admin hotspot_billing | gzip > /backups/hotspot_billing_$(date +\%F).sql.gz
-  ```
-  Retain at least 14 daily backups off-box (rsync to a second machine or cloud object storage) — a single-box on-prem deployment has no redundancy otherwise.
-- **Schema migrations**: `db/schema.sql` is idempotent (`CREATE TABLE IF NOT EXISTS`, `DROP TRIGGER IF EXISTS` + recreate) and re-runs safely on every `initializeDatabase()` call at startup. For a future schema change, add new `ALTER TABLE ... IF NOT EXISTS` style statements to the bottom of `schema.sql` rather than editing table definitions in place, so upgrading is just deploying new code and restarting.
+- **Database backups**: `npm run db:backup` writes a compressed `pg_dump`, verifies it with `pg_restore -l`, writes a SHA-256 sidecar, prunes old dumps, and optionally uploads off-box via `BACKUP_UPLOAD_COMMAND`. Configure `BACKUP_DIR`, `BACKUP_RETENTION_DAYS` (default 14), and an off-box target. The bundled `deploy/systemd/hotspot-billing-backup.timer` runs it nightly at 02:00. Test restores into a scratch database using the drill in [`docs/operations.md`](docs/operations.md#2-backups-and-restore-drills).
+- **Schema migrations**: `db/schema.sql` and `db/platform.sql` remain the idempotent baseline and re-run safely on every startup. New schema changes belong in forward-only, checksummed files under `db/migrations/tenant/` or `db/migrations/platform/` — never edit an applied migration. Preview with `npm run db:migrate -- --dry-run` and apply with `npm run db:migrate`. Full workflow: [`docs/operations.md`](docs/operations.md#1-schema-migrations).
+- **Data retention**: the retention worker deletes only terminal rows (processed events, sent notifications, finished jobs) older than the configured window; audit logs default to keep-forever. Tune with `RETENTION_*`. See [`docs/operations.md`](docs/operations.md#3-data-retention).
 - **Secrets rotation**: rotating `VOUCHER_ENCRYPTION_KEY` requires re-encrypting every stored ciphertext before removing the old key. Use `node scripts/rotate-encryption-key.js --dry-run` first, then run it without the flag during a maintenance window with workers stopped; it covers voucher, router, gateway, WhatsApp and ACS secrets across `public`, every tenant schema, and `platform`. Rotating `JWT_SECRET` immediately invalidates all admin sessions (acceptable — re-login is cheap). Full procedure: [`docs/production-security.md`](docs/production-security.md).
 
 ## Security notes

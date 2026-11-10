@@ -3,7 +3,8 @@
 This document covers the controls that must be in place before exposing the
 app to the internet, and the exact procedure for rotating every secret that
 has ever been committed, logged, or pasted into a chat. It is the companion
-to the "Exposing webhooks" and "Backup & migration" sections of `README.md`.
+to the "Exposing webhooks" and "Backup & migration" sections of `README.md`
+and to the day-two runbook in [`operations.md`](operations.md).
 
 The short version: the app is safe to start only after you have rotated the
 provider credentials outside this repository, populated the M-Pesa allowlists,
