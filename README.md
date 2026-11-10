@@ -116,6 +116,11 @@ Run tests:
 npm test
 ```
 
+See [`docs/testing.md`](docs/testing.md) for the full matrix: unit and
+real-Postgres integration suites, coverage gates, preflight failure drills, a
+local smoke test (health, token routes, error codes, request ids), and the
+staging-only drills.
+
 ## Deployment options
 
 - **Docker Compose** (recommended for a clean, reproducible box): `docker compose up -d --build`. Postgres and the app are on an internal network only; nothing but the app's port is exposed, and only to `127.0.0.1`.
