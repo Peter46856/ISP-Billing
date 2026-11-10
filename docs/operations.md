@@ -6,7 +6,9 @@ metrics, and worker process topology.
 
 Companion documents: [`production-security.md`](production-security.md) for
 secret rotation and pre-flight controls, [`reconciliation.md`](reconciliation.md)
-for payment recovery, and [`multi-isp.md`](multi-isp.md) for tenant operations.
+for payment recovery, [`go-live-checklist.md`](go-live-checklist.md) for the
+step-by-step go-live procedure, and [`multi-isp.md`](multi-isp.md) for tenant
+operations.
 
 ---
 
@@ -35,7 +37,7 @@ a probe file created and deleted inside `BACKUP_DIR` to prove it is writable.
 | off-box backups | `BACKUP_UPLOAD_COMMAND` is set | Configure rclone/S3/scp — local-only is not a backup |
 | ops token | `OPS_HEALTH_TOKEN` is set and ≥32 chars | Generate one; otherwise `/metrics` and `/health/attention` return 404 |
 | trusted IPs | `MPESA_TRUSTED_IPS` / `MPESA_C2B_TRUSTED_IPS` are non-empty and valid | Populate Safaricom's published ranges; empty means callbacks are rejected 503 in production |
-| M-Pesa environment | `MPESA_ENVIRONMENT` matches `NODE_ENV` | A sandbox/production mismatch is called out explicitly |
+| M-Pesa environment | `MPESA_ENVIRONMENT` matches `EXPECTED_MPESA_ENVIRONMENT` (or `NODE_ENV` when unset) | A mismatch is a failure when explicitly declared; otherwise it is warned |
 | M-Pesa callback | URL is set (and `https://` in production) | Safaricom requires a public HTTPS callback |
 | voucher key | `VOUCHER_ENCRYPTION_KEY` is 64 hex characters | Rotate with `scripts/rotate-encryption-key.js`, never by editing `.env` directly |
 | HTTP timeouts | headers < request, keep-alive ≥ headers, grace > 0 | Adjust the `HTTP_*`/`SHUTDOWN_GRACE_MS` values |

@@ -157,14 +157,29 @@ function checkTrustedIps(add) {
     }
 }
 
-function checkPayments(add) {
-    if (config.env === 'production' && config.mpesa.environment !== 'production') {
-        add(WARN, 'M-Pesa environment', 'NODE_ENV=production but MPESA_ENVIRONMENT is not production');
-    } else if (config.env !== 'production' && config.mpesa.environment === 'production') {
-        add(WARN, 'M-Pesa environment', 'MPESA_ENVIRONMENT=production outside a production NODE_ENV — real money will move');
-    } else {
-        add(PASS, 'M-Pesa environment', config.mpesa.environment);
+function paymentEnvironmentFinding({ nodeEnv, actual, expected }) {
+    const declared = String(expected || '').trim();
+    if (declared) {
+        return actual === declared
+            ? { status: PASS, detail: actual }
+            : { status: FAIL, detail: `MPESA_ENVIRONMENT is ${actual} but EXPECTED_MPESA_ENVIRONMENT is ${declared}` };
     }
+    if (nodeEnv === 'production' && actual !== 'production') {
+        return { status: WARN, detail: 'NODE_ENV=production but MPESA_ENVIRONMENT is not production (set EXPECTED_MPESA_ENVIRONMENT=sandbox on staging)' };
+    }
+    if (nodeEnv !== 'production' && actual === 'production') {
+        return { status: WARN, detail: 'MPESA_ENVIRONMENT=production outside a production NODE_ENV — real money will move' };
+    }
+    return { status: PASS, detail: actual };
+}
+
+function checkPayments(add) {
+    const environment = paymentEnvironmentFinding({
+        nodeEnv: config.env,
+        actual: config.mpesa.environment,
+        expected: process.env.EXPECTED_MPESA_ENVIRONMENT,
+    });
+    add(environment.status, 'M-Pesa environment', environment.detail);
 
     if (!config.mpesa.consumerKey || !config.mpesa.shortcode) {
         add(WARN, 'M-Pesa config', 'consumer key/shortcode unset — payment initiation is disabled');
@@ -355,6 +370,7 @@ module.exports = {
     summarize,
     timeoutFindings,
     workerTopology,
+    paymentEnvironmentFinding,
 };
 
 if (require.main === module) {

@@ -1,6 +1,6 @@
 'use strict';
 
-const { summarize, timeoutFindings, workerTopology, main } = require('../scripts/preflight');
+const { summarize, timeoutFindings, workerTopology, paymentEnvironmentFinding, main } = require('../scripts/preflight');
 
 describe('preflight helpers', () => {
     test('summarizes check statuses and readiness', () => {
@@ -37,6 +37,18 @@ describe('preflight helpers', () => {
         expect(workerTopology('true').embedded).toBe(true);
         expect(workerTopology('false').embedded).toBe(false);
         expect(workerTopology('false').detail).toContain('separate worker units');
+    });
+
+    test('checks the declared M-Pesa environment intent', () => {
+        expect(paymentEnvironmentFinding({ nodeEnv: 'production', actual: 'sandbox' }).status).toBe('WARN');
+        expect(paymentEnvironmentFinding({
+            nodeEnv: 'production', actual: 'sandbox', expected: 'sandbox',
+        }).status).toBe('PASS');
+        expect(paymentEnvironmentFinding({
+            nodeEnv: 'production', actual: 'production', expected: 'sandbox',
+        }).status).toBe('FAIL');
+        expect(paymentEnvironmentFinding({ nodeEnv: 'staging', actual: 'production' }).status).toBe('WARN');
+        expect(paymentEnvironmentFinding({ nodeEnv: 'test', actual: 'sandbox' }).status).toBe('PASS');
     });
 
     test('--help exits cleanly', async () => {
