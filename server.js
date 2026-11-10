@@ -21,6 +21,8 @@ const config = require('./config/env');
 const logger = require('./utils/logger');
 const { initializeDatabase, closeDatabase } = require('./db');
 const { httpMetrics } = require('./middleware/httpMetrics');
+const { requestContext } = require('./middleware/requestContext');
+const { notFoundHandler, errorHandler } = require('./middleware/httpErrors');
 const { startPaymentEventWorker } = require('./workers/paymentEventWorker');
 const { startExpiryWorker } = require('./workers/expiryWorker');
 const { startReconciliationWorker } = require('./workers/reconciliationWorker');
@@ -35,12 +37,16 @@ const adminRoutes = require('./routes/adminRoutes');
 const { getHealth, getAttention, getMetrics } = require('./controllers/healthController');
 
 const app = express();
+app.disable('x-powered-by');
 
 // Required for req.ip to reflect the real client IP when behind Cloudflare
 // Tunnel / Nginx (see middleware/verifyMpesaSource.js and rate limiting).
 if (config.server.trustProxy) {
     app.set('trust proxy', 1);
 }
+
+// Correlation id first, so logging, metrics and error responses all agree.
+app.use(requestContext);
 
 
 app.use(
@@ -67,7 +73,13 @@ app.use(
 app.use(
     pinoHttp({
         logger,
-        redact: ['req.headers.authorization'],
+        genReqId: (req) => req.id,
+        redact: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'req.headers["x-ops-token"]',
+            'res.headers["set-cookie"]',
+        ],
         autoLogging: {
             ignore: (req) => req.url === '/health',
         },
@@ -105,24 +117,10 @@ app.use(['/admin', '/platform', '/activate'], (_req, res, next) => { res.set('Ca
 app.use(express.static(path.join(__dirname, 'public')));
 
 // 404 handler
-app.use((req, res) => {
-    res.status(404).json({ error: 'Not found.' });
-});
+app.use(notFoundHandler);
 
 // Centralized error boundary.
-app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
-    logger.error({ err }, '[UNHANDLED ERROR]');
-    if (res.headersSent) return next(err);
-    res.status(500).json({ error: 'Internal server error.' });
-});
-
-let paymentEventWorkerHandle = null;
-let expiryWorkerHandle = null;
-let reconciliationWorkerHandle = null;
-let platformBillingWorkerHandle = null;
-let notificationWorkerHandle = null;
-let whatsappWorkerHandle = null;
-let retentionWorkerHandle = null;
+app.use(errorHandler);
 
 async function bootstrap() {
     try {
@@ -131,47 +129,64 @@ async function bootstrap() {
         const server = app.listen(config.server.port, config.server.host, () => {
             logger.info(`[SERVER] Listening on ${config.server.host}:${config.server.port} (${config.env})`);
         });
+        server.headersTimeout = config.server.headersTimeoutMs;
+        server.requestTimeout = config.server.requestTimeoutMs;
+        server.keepAliveTimeout = config.server.keepAliveTimeoutMs;
+        server.maxHeadersCount = 100;
 
         // Embedded worker mode: for a small single-box deployment it is
-        // simplest to run both background workers inside this same
-        // process. For higher-availability setups, run
-        // workers/expiryWorker.js and workers/reconciliationWorker.js as
-        // separate systemd/NSSM services instead and set
-        // RUN_WORKERS_EMBEDDED=false.
+        // simplest to run the background workers inside this same process.
+        // For higher-availability setups run each workers/*.js entry point as a
+        // separate service and set RUN_WORKERS_EMBEDDED=false.
+        const workerHandles = [];
         if (process.env.RUN_WORKERS_EMBEDDED !== 'false') {
-            paymentEventWorkerHandle = startPaymentEventWorker();
-            expiryWorkerHandle = startExpiryWorker();
-            reconciliationWorkerHandle = startReconciliationWorker();
-            platformBillingWorkerHandle = startPlatformBillingWorker();
-            notificationWorkerHandle = startNotificationWorker();
-            whatsappWorkerHandle = startWhatsAppWorker();
-            retentionWorkerHandle = startRetentionWorker();
+            workerHandles.push(
+                startPaymentEventWorker(),
+                startExpiryWorker(),
+                startReconciliationWorker(),
+                startPlatformBillingWorker(),
+                startNotificationWorker(),
+                startWhatsAppWorker(),
+                startRetentionWorker()
+            );
         } else {
             logger.info('[SERVER] RUN_WORKERS_EMBEDDED=false — expecting workers to run as separate processes.');
         }
 
+        let shuttingDown = false;
         const shutdown = async (signal) => {
+            if (shuttingDown) return;
+            shuttingDown = true;
             logger.info(`[SERVER] Received ${signal}. Shutting down gracefully...`);
 
-            if (paymentEventWorkerHandle) clearInterval(paymentEventWorkerHandle);
-            if (expiryWorkerHandle) clearInterval(expiryWorkerHandle);
-            if (reconciliationWorkerHandle) clearInterval(reconciliationWorkerHandle);
-            if (platformBillingWorkerHandle) clearInterval(platformBillingWorkerHandle);
-            if (notificationWorkerHandle) clearInterval(notificationWorkerHandle);
-            if (whatsappWorkerHandle) clearInterval(whatsappWorkerHandle);
-            if (retentionWorkerHandle) clearInterval(retentionWorkerHandle);
+            for (const handle of workerHandles) clearInterval(handle);
 
-            server.close(async () => {
-                await closeDatabase();
+            const forceTimer = setTimeout(() => {
+                logger.error('[SERVER] Forced shutdown after timeout; closing active sockets.');
+                server.closeAllConnections?.();
+                process.exit(1);
+            }, config.server.shutdownGraceMs);
+            forceTimer.unref();
+
+            server.close(async (closeErr) => {
+                clearTimeout(forceTimer);
+                try {
+                    await closeDatabase();
+                } catch (err) {
+                    logger.error({ err }, '[SERVER] Error closing database during shutdown.');
+                    process.exit(1);
+                }
+                if (closeErr) {
+                    logger.error({ err: closeErr }, '[SERVER] HTTP server close failed.');
+                    process.exit(1);
+                }
                 logger.info('[SERVER] Shutdown complete.');
                 process.exit(0);
             });
 
-            // Force-exit if graceful close hangs longer than 10s.
-            setTimeout(() => {
-                logger.error('[SERVER] Forced shutdown after timeout.');
-                process.exit(1);
-            }, 10000).unref();
+            // Drop idle keep-alive sockets immediately so close() can finish
+            // while in-flight requests are still allowed to complete.
+            server.closeIdleConnections?.();
         };
 
         process.on('SIGINT', () => shutdown('SIGINT'));

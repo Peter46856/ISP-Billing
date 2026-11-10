@@ -71,6 +71,14 @@ const config = Object.freeze({
         // Leaving it on while directly exposed lets clients spoof their IP,
         // which defeats the M-Pesa allowlist and per-IP rate limits.
         trustProxy: toBool(process.env.TRUST_PROXY, false),
+        // HTTP server limits. Request timeout covers slow request bodies;
+        // headers timeout protects against slowloris-style header tricks.
+        requestTimeoutMs: toInt(process.env.HTTP_REQUEST_TIMEOUT_MS, 30000),
+        headersTimeoutMs: toInt(process.env.HTTP_HEADERS_TIMEOUT_MS, 15000),
+        keepAliveTimeoutMs: toInt(process.env.HTTP_KEEP_ALIVE_TIMEOUT_MS, 65000),
+        // How long graceful shutdown waits for in-flight requests before
+        // closing sockets and exiting non-zero.
+        shutdownGraceMs: toInt(process.env.SHUTDOWN_GRACE_MS, 12000),
         // Public origin used for one-time invitation links (owner/ISP
         // setup) and any absolute URL printed by CLI helpers. Empty means
         // "use http://127.0.0.1:<port>" for local installations.
