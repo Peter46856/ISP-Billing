@@ -171,6 +171,28 @@ const config = Object.freeze({
         pendingTransactionTimeoutMins: toInt(process.env.PENDING_TX_TIMEOUT_MINS, 5),
     }),
 
+    // Operational data lifecycle. Only terminal rows are ever deleted, and a
+    // value of 0 disables that deletion entirely. Audit retention defaults to
+    // "keep forever" because it may be needed for disputes/compliance.
+    retention: Object.freeze({
+        intervalMs: toInt(process.env.RETENTION_INTERVAL_MS, 60 * 60 * 1000),
+        batchSize: toInt(process.env.RETENTION_BATCH_SIZE, 5000),
+        paymentEventDays: toInt(process.env.RETENTION_PAYMENT_EVENT_DAYS, 30),
+        statusCheckDays: toInt(process.env.RETENTION_STATUS_CHECK_DAYS, 30),
+        serviceNetworkJobDays: toInt(process.env.RETENTION_SERVICE_JOB_DAYS, 14),
+        notificationDays: toInt(process.env.RETENTION_NOTIFICATION_DAYS, 90),
+        acsActionDays: toInt(process.env.RETENTION_ACS_ACTION_DAYS, 90),
+        auditLogDays: toInt(process.env.RETENTION_AUDIT_LOG_DAYS, 0),
+    }),
+
+    backup: Object.freeze({
+        dir: optionalEnv('BACKUP_DIR', path.resolve(process.cwd(), 'backups')),
+        retentionDays: toInt(process.env.BACKUP_RETENTION_DAYS, 14),
+        // Optional command run after a successful dump. "{file}" is replaced
+        // with the absolute path, e.g. `rclone copy "{file}" remote:hotspot`.
+        uploadCommand: optionalEnv('BACKUP_UPLOAD_COMMAND', ''),
+    }),
+
     cors: Object.freeze({
         // The captive portal is normally served same-origin from the
         // backend or from the router itself; only add origins here if

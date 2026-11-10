@@ -20,14 +20,19 @@ const pinoHttp = require('pino-http');
 const config = require('./config/env');
 const logger = require('./utils/logger');
 const { initializeDatabase, closeDatabase } = require('./db');
+const { httpMetrics } = require('./middleware/httpMetrics');
 const { startPaymentEventWorker } = require('./workers/paymentEventWorker');
 const { startExpiryWorker } = require('./workers/expiryWorker');
 const { startReconciliationWorker } = require('./workers/reconciliationWorker');
+const { startPlatformBillingWorker } = require('./workers/platformBillingWorker');
+const { startNotificationWorker } = require('./workers/notificationWorker');
+const { startWhatsAppWorker } = require('./workers/whatsappWorker');
+const { startRetentionWorker } = require('./workers/retentionWorker');
 
 const webhookRoutes = require('./routes/webhookRoutes');
 const publicRoutes = require('./routes/publicRoutes');
 const adminRoutes = require('./routes/adminRoutes');
-const { getHealth, getAttention } = require('./controllers/healthController');
+const { getHealth, getAttention, getMetrics } = require('./controllers/healthController');
 
 const app = express();
 
@@ -81,6 +86,8 @@ app.use(
 
 app.get('/health/attention', getAttention);
 app.get('/health', getHealth);
+app.get('/metrics', getMetrics);
+app.use(httpMetrics);
 app.use('/api/accounts', require('./routes/accountRoutes'));
 app.use('/api/platform', require('./routes/platformRoutes'));
 app.use('/internal/radius/:tenantSlug', require('./routes/radiusRoutes'));
@@ -112,6 +119,10 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 let paymentEventWorkerHandle = null;
 let expiryWorkerHandle = null;
 let reconciliationWorkerHandle = null;
+let platformBillingWorkerHandle = null;
+let notificationWorkerHandle = null;
+let whatsappWorkerHandle = null;
+let retentionWorkerHandle = null;
 
 async function bootstrap() {
     try {
@@ -131,6 +142,10 @@ async function bootstrap() {
             paymentEventWorkerHandle = startPaymentEventWorker();
             expiryWorkerHandle = startExpiryWorker();
             reconciliationWorkerHandle = startReconciliationWorker();
+            platformBillingWorkerHandle = startPlatformBillingWorker();
+            notificationWorkerHandle = startNotificationWorker();
+            whatsappWorkerHandle = startWhatsAppWorker();
+            retentionWorkerHandle = startRetentionWorker();
         } else {
             logger.info('[SERVER] RUN_WORKERS_EMBEDDED=false — expecting workers to run as separate processes.');
         }
@@ -141,6 +156,10 @@ async function bootstrap() {
             if (paymentEventWorkerHandle) clearInterval(paymentEventWorkerHandle);
             if (expiryWorkerHandle) clearInterval(expiryWorkerHandle);
             if (reconciliationWorkerHandle) clearInterval(reconciliationWorkerHandle);
+            if (platformBillingWorkerHandle) clearInterval(platformBillingWorkerHandle);
+            if (notificationWorkerHandle) clearInterval(notificationWorkerHandle);
+            if (whatsappWorkerHandle) clearInterval(whatsappWorkerHandle);
+            if (retentionWorkerHandle) clearInterval(retentionWorkerHandle);
 
             server.close(async () => {
                 await closeDatabase();
