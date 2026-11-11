@@ -17,6 +17,30 @@ beforeEach(() => {
     client = { query: jest.fn() };
     withTransaction.mockImplementation(fn => fn(client));
 });
+const serviceId = '12345678-1234-4234-8234-123456789014';
+function mockOnboarding({ access = 'PPPOE', planName = 'Home 10M', price = '1500.00', account = 'P0000000001' } = {}) {
+    client.query.mockImplementation(async sql => {
+        if (sql.includes('INSERT INTO subscribers')) return { rows: [{ id }] };
+        if (sql.includes('SELECT id, plan_name, speed_limit_up_down, price_kes')) {
+            return { rowCount: 1, rows: [{ id: 1, plan_name: planName, speed_limit_up_down: '5M/10M', price_kes: price }] };
+        }
+        if (sql.includes('INSERT INTO subscriber_services')) {
+            return { rows: [{ id: serviceId, billing_account: account, status: 'DRAFT', access_type: access }] };
+        }
+        if (sql.includes('SELECT id, radius_enabled')) return { rowCount: 1, rows: [{ id, radius_enabled: false }] };
+        if (sql.includes('SELECT (CURRENT_TIMESTAMP AT TIME ZONE')) return { rows: [{ today: '2026-11-11', ends: '2026-12-11' }] };
+        if (sql.includes('SELECT * FROM billing_invoices WHERE request_key')) return { rowCount: 0 };
+        if (sql.includes('SELECT id FROM billing_invoices WHERE service_id')) return { rowCount: 0 };
+        if (sql.includes('SELECT id, subscriber_id FROM subscriber_services')) return { rowCount: 1, rows: [{ id: serviceId, subscriber_id: id }] };
+        if (sql.includes('INSERT INTO billing_invoices')) {
+            return { rows: [{
+                id: '12345678-1234-4234-8234-123456789015', invoice_number: 7,
+                period_start: '2026-11-11', period_end: '2026-12-11', total_minor: '150000', outstanding_minor: '150000',
+            }] };
+        }
+        return {};
+    });
+}
 test('subscriber creation normalizes phone and audits without treating phone as identity', async () => {
     client.query.mockResolvedValueOnce({ rows: [{ id }] }).mockResolvedValueOnce({});
     const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({ external_reference: ' customer-1 ', display_name: ' Example ', phone: '0712345678' });
@@ -43,17 +67,8 @@ test('audit failure prevents subscriber creation from reporting success', async 
     const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({ external_reference: 'x', display_name: 'Example', phone: '0712345678' });
     expect(res.status).toBe(500);
 });
-test('onboarding creates the subscriber, plan, permanent account and PPPoE login atomically', async () => {
-    const serviceId = '12345678-1234-4234-8234-123456789014';
-    client.query
-        .mockResolvedValueOnce({ rows: [{ id }] })
-        .mockResolvedValueOnce({})
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 1, plan_name: 'Home 10M', speed_limit_up_down: '5M/10M' }] })
-        .mockResolvedValueOnce({ rows: [{ id: serviceId, billing_account: 'P0000000001', status: 'DRAFT', access_type: 'PPPOE' }] })
-        .mockResolvedValueOnce({})
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id, radius_enabled: false }] })
-        .mockResolvedValueOnce({})
-        .mockResolvedValueOnce({});
+test('onboarding creates the subscriber, plan, permanent account, PPPoE login and first invoice atomically', async () => {
+    mockOnboarding();
     const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
         external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
         plan_id: 1, access_type: 'PPPOE', nas_id: id, password: 'access-secret',
@@ -63,10 +78,49 @@ test('onboarding creates the subscriber, plan, permanent account and PPPoE login
     expect(res.body.network).toEqual({
         nas_id: id, username: 'P0000000001', profile_name: 'Home 10M', auth_mode: 'LOCAL',
     });
-    expect(client.query.mock.calls[3][1]).toEqual([id, expect.any(String), 'PPPOE', 1]);
-    expect(client.query.mock.calls[6][1][2]).toBe('P0000000001');
-    expect(decryptSecret(client.query.mock.calls[6][1][3])).toBe('access-secret');
+    expect(res.body.invoice.total_minor).toBe('150000');
+    const serviceInsert = client.query.mock.calls.find(call => call[0].includes('INSERT INTO subscriber_services'));
+    expect(serviceInsert[1]).toEqual([id, expect.any(String), 'PPPOE', 1]);
+    const networkInsert = client.query.mock.calls.find(call => call[0].includes('INSERT INTO service_network_configs'));
+    expect(networkInsert[1][2]).toBe('P0000000001');
+    expect(decryptSecret(networkInsert[1][3])).toBe('access-secret');
+    const invoiceInsert = client.query.mock.calls.find(call => call[0].includes('INSERT INTO billing_invoices'));
+    expect(invoiceInsert[1][2]).toBe('onboard:' + serviceId);
+    expect(invoiceInsert[1][8]).toBe('150000');
+    expect(invoiceInsert[1][9]).toBe(0);
     expect(JSON.stringify(res.body)).not.toContain('access-secret');
+});
+test('onboarding can enable automatic billing with the approved cycle and tax', async () => {
+    mockOnboarding();
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', nas_id: id, password: 'access-secret',
+        billing_enabled: true, cycle_days: 30, tax_bps: 1600,
+        restricted_profile: 'billing-renewal', restricted_rate: '128k/128k', network_reviewed: true,
+    });
+    expect(res.status).toBe(201);
+    const policy = client.query.mock.calls.find(call => call[0].includes('INSERT INTO service_billing_policies'));
+    expect(policy[1]).toEqual([serviceId, 30, 1600, 'billing-renewal', '128k/128k']);
+    const invoiceInsert = client.query.mock.calls.find(call => call[0].includes('INSERT INTO billing_invoices'));
+    expect(invoiceInsert[1][8]).toBe('150000');
+    expect(invoiceInsert[1][9]).toBe(1600);
+});
+test('automatic billing cannot be enabled without a configured router', async () => {
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', billing_enabled: true, network_reviewed: true,
+    });
+    expect(res.status).toBe(400);
+    expect(withTransaction).not.toHaveBeenCalled();
+});
+test('automatic billing requires the restricted profile review', async () => {
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', nas_id: id, password: 'access-secret',
+        billing_enabled: true, network_reviewed: false,
+    });
+    expect(res.status).toBe(400);
+    expect(withTransaction).not.toHaveBeenCalled();
 });
 test('PPPoE onboarding with a router requires a password before any database work', async () => {
     const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
@@ -76,20 +130,16 @@ test('PPPoE onboarding with a router requires a password before any database wor
     expect(res.status).toBe(400);
     expect(withTransaction).not.toHaveBeenCalled();
 });
-test('Hotspot onboarding creates a service without a PPPoE configuration', async () => {
-    client.query
-        .mockResolvedValueOnce({ rows: [{ id }] })
-        .mockResolvedValueOnce({})
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 1, plan_name: 'Hotspot 1H', speed_limit_up_down: '2M/2M' }] })
-        .mockResolvedValueOnce({ rows: [{ id, billing_account: 'P0000000002', status: 'DRAFT', access_type: 'HOTSPOT' }] })
-        .mockResolvedValueOnce({});
+test('Hotspot onboarding creates a service without a PPPoE configuration or invoice', async () => {
+    mockOnboarding({ access: 'HOTSPOT', planName: 'Hotspot 1H', price: '100.00', account: 'P0000000002' });
     const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
         external_reference: 'customer-2', display_name: 'Bob', phone: '0712345678',
         plan_id: 1, access_type: 'HOTSPOT', nas_id: id, password: 'ignored-secret',
     });
     expect(res.status).toBe(201);
     expect(res.body.network).toBeNull();
-    expect(client.query).toHaveBeenCalledTimes(5);
+    expect(res.body.invoice).toBeNull();
+    expect(client.query.mock.calls.some(call => call[0].includes('INSERT INTO billing_invoices'))).toBe(false);
 });
 test('onboarding an inactive plan rolls back the subscriber', async () => {
     client.query

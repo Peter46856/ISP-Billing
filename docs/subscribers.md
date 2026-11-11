@@ -28,15 +28,16 @@ Create operations and their audit entry commit together; audit failure rolls bac
 
 `GET /subscribers?limit=50&offset=0` lists contacts (maximum limit 200).
 `GET /subscribers/{subscriber-uuid}` returns contact records plus each service's
-plan name, plan price, rate, PPPoE username and outstanding invoice balance.
-Passwords are never returned. Subscriber data is private admin information; no
-public contact endpoints exist.
+plan name, plan price, rate, PPPoE username, outstanding invoice balance and
+paid-until date. Passwords are never returned. Subscriber data is private admin
+information; no public contact endpoints exist.
 
 ## Onboard a subscriber and service in one step
 
 Adding `plan_id` to `POST /subscribers` creates the subscriber, an active-plan
-service, the permanent PayBill account and, optionally, the PPPoE login in a
-single transaction. Omitting `plan_id` keeps the contact-only behaviour above.
+service, the permanent PayBill account, the first invoice and, optionally, the
+PPPoE login and automatic renewal policy in a single transaction. Omitting
+`plan_id` keeps the contact-only behaviour above.
 
 ```json
 {
@@ -49,7 +50,13 @@ single transaction. Omitting `plan_id` keeps the contact-only behaviour above.
   "nas_id": "00000000-0000-4000-8000-000000000001",
   "password": "subscriber-chosen-secret",
   "profile_name": "Home 10M",
-  "auth_mode": "LOCAL"
+  "auth_mode": "LOCAL",
+  "billing_enabled": true,
+  "cycle_days": 30,
+  "tax_bps": 1600,
+  "restricted_profile": "billing-renewal",
+  "restricted_rate": "128k/128k",
+  "network_reviewed": true
 }
 ```
 
@@ -62,17 +69,32 @@ PPPoE username. There is no separate username field: the PayBill account and the
 network login are the same identifier. `profile_name` defaults to the plan name
 and `auth_mode` is `LOCAL` or `RADIUS` (RADIUS requires the NAS to be bound).
 
+The plan price is the amount owed. PPPoE onboarding issues the first invoice in
+the same transaction, using `price_kes × 100` as the subtotal and a period of
+`cycle_days` (30 when automatic billing is off). The response includes that
+`invoice`, so the subscriber never exists without a known amount due. Hotspot
+services are voucher-funded and do not receive a subscription invoice.
+
+Automatic renewal is optional and requires the PPPoE login. Set `billing_enabled`
+to `true`, provide the cycle/tax/restricted settings, and confirm
+`network_reviewed` only after the restricted renewal profile and its firewall
+have been configured on the router. With it enabled, the billing worker issues
+each following cycle, restricts access when the invoice is unpaid, and restores
+paid access after a receipt is allocated. Omitting the block creates no policy;
+invoices then remain manual until the policy is saved from **Manage service**.
+
 Router configuration is optional at this stage. Supply both `nas_id` and
 `password` to create the PPPoE secret configuration immediately; omit them to
 create the service only and configure the router later through
 [PPPoE provisioning](pppoe-provisioning.md). Hotspot onboarding never creates a
 PPPoE configuration and ignores the network fields.
 
-The response returns `subscriber`, the new `service` (including `billing_account`)
-and `network` when a PPPoE login was created. Audit entries for
-`CREATE_SUBSCRIBER`, `CREATE_SERVICE` and `CONFIGURE_PPPOE` commit with the same
-transaction. Creating the subscriber does not contact the router: network
-changes are queued as service jobs and applied by the worker.
+The response returns `subscriber`, the new `service` (including `billing_account`),
+`network` when a PPPoE login was created, `invoice` when one was issued, and the
+saved `billing` settings. Audit entries for `CREATE_SUBSCRIBER`, `CREATE_SERVICE`,
+`CONFIGURE_PPPOE`, `SET_SERVICE_BILLING_POLICY` and `ISSUE_INVOICE` commit with
+the same transaction. Creating the subscriber does not contact the router:
+network changes are queued as service jobs and applied by the worker.
 
 ## Record a service
 

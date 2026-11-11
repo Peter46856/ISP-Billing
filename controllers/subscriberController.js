@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const { query, withTransaction } = require('../db');
 const { encryptSecret } = require('../utils/crypto');
+const { issueInvoiceWithClient } = require('../services/invoicing');
 const { normalizeKenyanPhone } = require('../utils/phoneNormalizer');
 const logger = require('../utils/logger');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,6 +21,12 @@ function error(res, err) {
 async function audit(client, req, action, type, id, details) {
     await client.query(`INSERT INTO admin_audit_log (admin_username, action, resource_type, resource_id, details_json, ip_address)
         VALUES ($1, $2, $3, $4, $5, $6)`, [req.admin.sub, action, type, id, JSON.stringify(details), req.ip]);
+}
+function kesToMinor(value) {
+    const textValue = typeof value === 'number' ? value.toFixed(2) : String(value);
+    if (!/^\d{1,10}(\.\d{1,2})?$/.test(textValue)) throw problem('Plan price is outside the supported range.', 409);
+    const [whole, fraction = ''] = textValue.split('.');
+    return (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))).toString();
 }
 function onboardingInput(body) {
     // Onboarding is opt-in: without plan_id the endpoint behaves exactly as
@@ -47,11 +54,28 @@ function onboardingInput(body) {
             network = { nasId, password, profileName, authMode };
         }
     }
+    let billing = null;
+    const autoBilling = body.billing_enabled === true || body.billing_enabled === 'true';
+    if (autoBilling) {
+        if (!network) throw problem('Configure the router and PPPoE password before enabling automatic billing.', 400);
+        const cycleDays = body.cycle_days === undefined || body.cycle_days === '' ? 30 : Number(body.cycle_days);
+        const taxBps = body.tax_bps === undefined || body.tax_bps === '' ? 0 : Number(body.tax_bps);
+        const restrictedProfile = optionalText(body.restricted_profile, 100);
+        const restrictedRate = body.restricted_rate || '128k/128k';
+        const reviewed = body.network_reviewed === true || body.network_reviewed === 'true';
+        if (restrictedProfile === undefined || !Number.isInteger(cycleDays) || cycleDays < 1 || cycleDays > 366 ||
+            !Number.isInteger(taxBps) || taxBps < 0 || taxBps > 10000 ||
+            !/^\d+[kKmMgG]?\/\d+[kKmMgG]?$/.test(restrictedRate) || !reviewed) {
+            throw problem('Confirm the restricted renewal profile is configured and provide valid cycle days, tax rate and restricted rate.', 400);
+        }
+        billing = { enabled: true, cycleDays, taxBps, restrictedProfile: restrictedProfile || 'billing-renewal', restrictedRate };
+    }
     return {
         planId,
         accessType: body.access_type,
         serviceReference: serviceReference || 'SRV-' + crypto.randomBytes(6).toString('hex'),
         network,
+        billing,
     };
 }
 
@@ -78,7 +102,7 @@ async function createSubscriber(req, res) {
                 : { external_reference: external_reference.trim() });
             if (!onboarding) return { subscriber };
 
-            const plan = await client.query('SELECT id, plan_name, speed_limit_up_down FROM pricing_plans WHERE id = $1 AND is_active = TRUE FOR SHARE', [onboarding.planId]);
+            const plan = await client.query('SELECT id, plan_name, speed_limit_up_down, price_kes FROM pricing_plans WHERE id = $1 AND is_active = TRUE FOR SHARE', [onboarding.planId]);
             if (!plan.rowCount) throw problem('An active plan is required.', 409);
             const serviceResult = await client.query(`INSERT INTO subscriber_services (subscriber_id, service_reference, access_type, plan_id)
                 VALUES ($1, $2, $3, $4) RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, created_at`,
@@ -107,7 +131,38 @@ async function createSubscriber(req, res) {
                 });
                 network = { nas_id: onboarding.network.nasId, username, profile_name: profileName, auth_mode: onboarding.network.authMode };
             }
-            return { subscriber, service, network };
+
+            if (onboarding.billing) {
+                await client.query(`INSERT INTO service_billing_policies (service_id, enabled, cycle_days, tax_bps, restricted_profile, restricted_rate)
+                    VALUES ($1, TRUE, $2, $3, $4, $5)`,
+                [service.id, onboarding.billing.cycleDays, onboarding.billing.taxBps,
+                    onboarding.billing.restrictedProfile, onboarding.billing.restrictedRate]);
+                await audit(client, req, 'SET_SERVICE_BILLING_POLICY', 'subscriber_services', service.id, {
+                    ...onboarding.billing, source: 'SUBSCRIBER_ONBOARDING',
+                });
+            }
+
+            // The plan price is the amount owed. Issue the first invoice in the
+            // same transaction so the subscriber never exists without a bill.
+            let invoice = null;
+            const subtotal = kesToMinor(plan.rows[0].price_kes);
+            if (onboarding.accessType === 'PPPOE' && BigInt(subtotal) > 0n) {
+                const cycle = onboarding.billing ? onboarding.billing.cycleDays : 30;
+                const dates = await client.query(`SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Nairobi')::date::text AS today,
+                    ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Nairobi')::date + $1::int)::text AS ends`, [cycle]);
+                const issued = await issueInvoiceWithClient(client, {
+                    service_id: service.id,
+                    request_key: 'onboard:' + service.id,
+                    description: plan.rows[0].plan_name + ' subscription',
+                    period_start: dates.rows[0].today,
+                    period_end: dates.rows[0].ends,
+                    due_date: dates.rows[0].today,
+                    subtotal_minor: subtotal,
+                    tax_bps: onboarding.billing ? onboarding.billing.taxBps : 0,
+                }, req.admin.sub, req.ip);
+                invoice = issued.invoice;
+            }
+            return { subscriber, service, network, invoice, billing: onboarding.billing };
         });
         return res.status(201).json(result);
     } catch (err) { return error(res, err); }
@@ -129,11 +184,13 @@ async function getSubscriber(req, res) {
         if (!subscriber.rowCount) return res.status(404).json({ error: 'Subscriber not found.' });
         const services = await query(`SELECT s.id, s.billing_account, s.service_reference, s.access_type, s.plan_id,
                 p.plan_name, p.price_kes, p.speed_limit_up_down, s.status, s.created_at,
-                c.username AS pppoe_username,
-                (SELECT COALESCE(SUM(i.outstanding_minor), 0)::text FROM billing_invoice_balances i WHERE i.service_id = s.id) AS outstanding_minor
+                c.username AS pppoe_username, COALESCE(b.enabled, FALSE) AS auto_billing,
+                (SELECT COALESCE(SUM(i.outstanding_minor), 0)::text FROM billing_invoice_balances i WHERE i.service_id = s.id) AS outstanding_minor,
+                (SELECT MAX(i.period_end)::text FROM billing_invoice_balances i WHERE i.service_id = s.id AND i.outstanding_minor = 0) AS covered_until
             FROM subscriber_services s
             JOIN pricing_plans p ON p.id = s.plan_id
             LEFT JOIN service_network_configs c ON c.service_id = s.id
+            LEFT JOIN service_billing_policies b ON b.service_id = s.id
             WHERE s.subscriber_id = $1 ORDER BY s.created_at, s.id`, [req.params.id]);
         return res.json({ subscriber: subscriber.rows[0], services: services.rows });
     } catch (err) { return error(res, err); }

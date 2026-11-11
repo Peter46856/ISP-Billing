@@ -98,7 +98,7 @@
             const active = planData.plans.filter(p => p.is_active);
             if (!active.length) return notice('Create an active service plan first.', true);
             const routers = routerData.routers;
-            modal('Add subscriber', 'Creates the customer, their service plan, permanent PayBill account and optional PPPoE login in one step. The PayBill account is also the PPPoE username. Router changes are queued separately and are not applied by this form.', [
+            modal('Add subscriber', 'Creates the customer, their service plan, permanent PayBill account, PPPoE login and first invoice in one step. The PayBill account is also the PPPoE username. Router changes are queued separately and are not applied by this form. Automatic renewal requires the restricted renewal profile on the router.', [
                 field('external_reference', 'Customer reference', 'text', { maxLength: 100 }),
                 field('display_name', 'Full name', 'text', { maxLength: 200 }),
                 field('phone', 'Kenyan phone number', 'tel'),
@@ -109,22 +109,38 @@
                 field('nas_id', 'Router (optional)', 'select', { required: false, options: [['', 'Configure router later'], ...routers.map(r => [r.id, r.name])], when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('password', 'PPPoE password (required when a router is selected)', 'password', { required: false, maxLength: 128, autocomplete: 'new-password', when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('profile_name', 'RouterOS PPP profile (optional)', 'text', { required: false, maxLength: 100, placeholder: 'Defaults to the plan name', when: { field: 'access_type', equals: 'PPPOE' } }),
-                field('auth_mode', 'Authentication mode', 'select', { value: 'LOCAL', options: [['LOCAL', 'Router local PPP secret'], ['RADIUS', 'RADIUS bridge']], when: { field: 'access_type', equals: 'PPPOE' } })
+                field('auth_mode', 'Authentication mode', 'select', { value: 'LOCAL', options: [['LOCAL', 'Router local PPP secret'], ['RADIUS', 'RADIUS bridge']], when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('billing_enabled', 'Automatic renewal', 'select', { value: 'false', options: [['false', 'Invoice only — enable after router review'], ['true', 'Enabled — restrict when unpaid, reconnect when paid']], when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('cycle_days', 'Billing period in days', 'number', { value: 30, min: 1, max: 366, step: 1, when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('tax_bps', 'Approved tax rate in basis points', 'number', { value: 0, min: 0, max: 10000, step: 1, when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('restricted_profile', 'Restricted renewal PPP profile', 'text', { value: 'billing-renewal', maxLength: 100, when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('restricted_rate', 'Restricted upload / download rate', 'text', { value: '128k/128k', pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?', when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('network_reviewed', 'Restricted profile and firewall reviewed', 'select', { value: 'false', options: [['false', 'Not yet — keep automatic renewal off'], ['true', 'Reviewed: only renewal access is permitted']], when: { field: 'access_type', equals: 'PPPOE' } })
             ], d => {
                 const body = { ...d, email: d.email || null, plan_id: Number(d.plan_id) };
                 if (!d.service_reference) delete body.service_reference;
                 if (d.access_type === 'PPPOE' && d.nas_id) {
                     if (!d.password) throw new Error('Enter the subscriber PPPoE password.');
+                    if (d.billing_enabled === 'true' && d.network_reviewed !== 'true') throw new Error('Confirm the restricted renewal profile and firewall are configured before enabling automatic renewal.');
                     body.nas_id = d.nas_id; body.password = d.password; body.auth_mode = d.auth_mode;
                     if (d.profile_name) body.profile_name = d.profile_name;
+                    body.billing_enabled = d.billing_enabled === 'true';
+                    body.cycle_days = Number(d.cycle_days); body.tax_bps = Number(d.tax_bps);
+                    body.restricted_profile = d.restricted_profile; body.restricted_rate = d.restricted_rate;
+                    body.network_reviewed = d.network_reviewed === 'true';
                 } else {
                     delete body.nas_id; delete body.password; delete body.profile_name; delete body.auth_mode;
+                    delete body.billing_enabled; delete body.cycle_days; delete body.tax_bps;
+                    delete body.restricted_profile; delete body.restricted_rate; delete body.network_reviewed;
                 }
                 return api('/subscribers', 'POST', body);
             }, 'Create subscriber', async result => {
                 if (result.service) {
                     await subscriberDetail(result.subscriber);
-                    return 'Subscriber created. PayBill account / PPPoE username: ' + result.service.billing_account;
+                    const account = 'PayBill account / PPPoE username: ' + result.service.billing_account + '.';
+                    return result.invoice
+                        ? 'Subscriber created. ' + account + ' First invoice: ' + money(result.invoice.total_minor) + '.'
+                        : 'Subscriber created. ' + account;
                 }
                 return 'Subscriber created.';
             });
@@ -176,6 +192,7 @@
             const selectedEpoch=epoch,[data,routers,billing]=await Promise.all([api('/services/'+service.id+'/network'),api('/routers'),api('/services/'+service.id+'/billing-policy')]);if(selectedEpoch!==epoch||!token)return;
             const n=data.network,p=panel(service.service_reference,'Status: '+n.status+' · '+service.access_type,button('Refresh service',()=>serviceDetail(customer,service),true)),actions=el('div',undefined,'actions');
             p.append(el('p','Permanent billing account: '+service.billing_account));
+            p.append(el('p','Plan: '+service.plan_name+' · Amount due: '+money(service.outstanding_minor)+' · Paid until: '+(service.covered_until?date(service.covered_until):'Not paid')));
             if(service.access_type==='PPPOE'){
                 if(n.nas_id)actions.append(button('Renewal & expiry settings',()=>{
                     const b=billing.policy||{};
@@ -188,7 +205,7 @@
                     modal('Configure PPPoE','Use an existing RouterOS PPP profile whose rate matches this plan. The username defaults to the permanent PayBill account. RADIUS mode also requires a deployed bridge and a bound NAS.',[field('nas_id','Router','select',{options:routers.routers.map(r=>[r.id,r.name])}),field('username','Subscriber PPPoE username (defaults to PayBill account)','text',{value:service.billing_account,maxLength:64,pattern:'[a-zA-Z0-9_.@-]+'}),field('password','Subscriber PPPoE password','password',{autocomplete:'new-password'}),field('profile_name','Existing RouterOS PPP profile'),field('auth_mode','Authentication mode','select',{options:[['LOCAL','Router local PPP secret'],['RADIUS','RADIUS bridge']]}),reason()],d=>api('/services/'+service.id+'/network','POST',d),'Save configuration',()=>serviceDetail(customer,service));
                 }));
                 if(n.nas_id){p.append(el('p','Username: '+n.username+' · Profile: '+n.profile_name+' · Authentication: '+n.auth_mode));
-                    for(const action of ['ACTIVATE','SUSPEND'])if((action==='ACTIVATE'?['DRAFT','SUSPENDED','ERROR']:['ACTIVE','ERROR']).includes(n.status))actions.append(button(action==='ACTIVATE'?'Activate service':'Suspend service',()=>modal('Queue '+action.toLowerCase(),'A worker applies this change to the router. Queued does not mean completed; refresh this service to inspect the job result. Activation clears only the manual hold. An administrative hold or an unpaid invoice stays in force.',[reason()],d=>api('/services/'+service.id+'/network-state','POST',{...d,action}),'Queue change',()=>serviceDetail(customer,service)),true));
+                    for(const action of ['ACTIVATE','SUSPEND'])if((action==='ACTIVATE'?['DRAFT','SUSPENDED','ERROR']:['ACTIVE','ERROR']).includes(n.status))actions.append(button(action==='ACTIVATE'?'Connect now':'Disconnect now',()=>modal(action==='ACTIVATE'?'Connect service':'Disconnect service','A worker applies this change to the router. Queued does not mean completed; refresh this service to inspect the job result. Connect clears only the manual hold. An administrative hold or an unpaid invoice stays in force, so a paid connection may still be restricted.',[reason()],d=>api('/services/'+service.id+'/network-state','POST',{...d,action}),'Queue change',()=>serviceDetail(customer,service)),true));
                     if(billing.policy)actions.append(button(billing.policy.admin_disabled?'Clear admin hold':'Administrative hold',()=>modal(billing.policy.admin_disabled?'Clear administrative hold':'Set administrative hold','This hold is separate from the manual suspend button and from an unpaid invoice. Clearing one does not clear the others. Subscriber network workers keep running.',[reason()],d=>api('/services/'+service.id+'/restrictions','PUT',{code:'ADMIN',enabled:!billing.policy.admin_disabled,reason:d.reason}),'Save hold',()=>serviceDetail(customer,service)),true));
                 }
             }else p.append(el('p','Hotspot purchases use the selected default router and issue vouchers through the payment worker. PPPoE controls do not apply to this service.'));
@@ -210,8 +227,8 @@
                 if (!active.length) return notice('Create an active service plan first.', true);
                 modal('Add service', 'New services begin as drafts. Network activation is a separate operation.', [field('service_reference', 'Service reference'), field('access_type', 'Access type', 'select', { options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }), field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name]) })], d => api('/subscribers/' + row.id + '/services', 'POST', { ...d, plan_id: Number(d.plan_id) }));
             }));
-            container.append(el('p','PayBill accounts are permanent. For PPPoE services the account number is also the PPPoE username. Amount due is the sum of outstanding invoices.', 'muted'));
-            container.append(table([['Service', r => r.service_reference], ['Plan', r => r.plan_name], ['Access', r => r.access_type], ['PPPoE user', r => r.pppoe_username || '—'], ['Status', r => badge(r.status)], ['Amount due', r => money(r.outstanding_minor)], ['PayBill account', r => r.billing_account], ['Manage', r => button('Manage service',()=>serviceDetail(row,r),true)]], data.services, 'No services yet. Add a service to begin billing.'));
+            container.append(el('p','PayBill accounts are permanent. For PPPoE services the account number is also the PPPoE username. Amount due is the sum of outstanding invoices; paid until is the end of the latest fully paid period.', 'muted'));
+            container.append(table([['Service', r => r.service_reference], ['Plan', r => r.plan_name + ' · ' + money(Math.round(Number(r.price_kes) * 100))], ['Access', r => r.access_type], ['PPPoE user', r => r.pppoe_username || '—'], ['Status', r => badge(r.status)], ['Amount due', r => money(r.outstanding_minor)], ['Paid until', r => r.covered_until ? date(r.covered_until) : 'Not paid'], ['Automatic renewal', r => r.auto_billing ? 'Enabled' : 'Off'], ['PayBill account', r => r.billing_account], ['Manage', r => button('Manage service',()=>serviceDetail(row,r),true)]], data.services, 'No services yet. Add a service to begin billing.'));
             $('content').replaceChildren(button('Back to subscribers', () => load(), true), container);
         } catch (err) { notice(err.message, true); }
     }
@@ -232,12 +249,31 @@
                 actions.append(button('Issue invoice', () => {
                     if (!customer.services.length) return notice('Add a service for this subscriber first.', true);
                     const request_key = crypto.randomUUID();
-                    modal('Issue invoice', 'Issued invoices cannot be edited. Verify the service, dates and approved tax rate before issuing.', [field('service_id', 'Service', 'select', { options: customer.services.map(s => [s.id, s.service_reference]) }), field('description', 'Description', 'text', { maxLength: 500 }), field('period_start', 'Period start (inclusive)', 'date'), field('period_end', 'Period end (exclusive)', 'date'), field('due_date', 'Due date', 'date'), field('subtotal_minor', 'Subtotal in KES minor units', 'text', { pattern: '[1-9][0-9]{0,11}' }), field('tax_bps', 'Approved tax rate in basis points (0 = no tax)', 'number', { min: 0, max: 10000, step: 1 })], d => api('/invoices', 'POST', { ...d, tax_bps: Number(d.tax_bps), request_key }), 'Issue invoice');
+                    const service = customer.services[0];
+                    const today = new Date().toISOString().slice(0, 10);
+                    const periodEnd = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+                    const subtotal = String(Math.round(Number(service.price_kes) * 100));
+                    modal('Issue invoice', 'The plan price is pre-filled as the amount owed; change it only for an approved adjustment. Issued invoices cannot be edited. Verify the service, dates and approved tax rate before issuing.', [
+                        field('service_id', 'Service', 'select', { options: customer.services.map(s => [s.id, s.service_reference + ' · ' + s.plan_name + ' · ' + s.billing_account]) }),
+                        field('description', 'Description', 'text', { maxLength: 500, value: service.plan_name + ' subscription' }),
+                        field('period_start', 'Period start (inclusive)', 'date', { value: today }),
+                        field('period_end', 'Period end (exclusive)', 'date', { value: periodEnd }),
+                        field('due_date', 'Due date', 'date', { value: today }),
+                        field('subtotal_minor', 'Subtotal in KES minor units', 'text', { pattern: '[1-9][0-9]{0,11}', value: subtotal }),
+                        field('tax_bps', 'Approved tax rate in basis points (0 = no tax)', 'number', { min: 0, max: 10000, step: 1, value: 0 })
+                    ], d => api('/invoices', 'POST', { ...d, tax_bps: Number(d.tax_bps), request_key }), 'Issue invoice');
+                    $('field-service_id').addEventListener('change', event => {
+                        const chosenService = customer.services.find(s => s.id === event.target.value);
+                        if (!chosenService) return;
+                        $('field-description').value = chosenService.plan_name + ' subscription';
+                        $('field-subtotal_minor').value = String(Math.round(Number(chosenService.price_kes) * 100));
+                    });
                 }), button('Record cash receipt', () => {
                     modal('Record cash receipt', 'Record only cash already received. Use the unique cashbook reference. Receipts cannot be edited or reassigned.', [field('external_reference', 'Unique cashbook reference', 'text', { pattern: '[A-Za-z0-9._:-]{1,100}' }), amount(), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'CASH_MANUAL' }), 'Confirm cash received');
                 }, true), button('Associate transaction', () => {
                     modal('Associate confirmed transaction', 'Only SUCCESS transactions without Hotspot vouchers qualify. Verify subscriber ownership independently of the payer phone.', [field('transaction_id', 'Transaction ID'), field('external_reference', 'Exact checkout reference'), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'TRANSACTION' }));
                 }, true));
+                details.append(el('h3', 'Services'), table([['Service', r => r.service_reference], ['Plan', r => r.plan_name + ' · ' + money(Math.round(Number(r.price_kes) * 100))], ['Access', r => r.access_type], ['PayBill account', r => r.billing_account], ['Amount due', r => money(r.outstanding_minor)], ['Paid until', r => r.covered_until ? date(r.covered_until) : 'Not paid'], ['Automatic renewal', r => r.auto_billing ? 'Enabled' : 'Off']], customer.services, 'No services yet. Add a service for this subscriber.'));
                 details.append(actions, el('h3', 'Invoices (latest 200)'));
                 details.append(table([['Invoice', r => '#' + r.invoice_number], ['Period', r => date(r.period_start) + ' to ' + date(r.period_end)], ['Due', r => date(r.due_date)], ['Total', r => money(r.total_minor)], ['Outstanding', r => money(r.outstanding_minor)], ['Status', r => badge(r.payment_status)], ['Action', r => {
                     const group = el('div'); const pay = button('Allocate payment', () => {

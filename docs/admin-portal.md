@@ -7,9 +7,10 @@ In multi-ISP mode, each admin chooses a username/password using a one-time invit
 ## Included workflows
 
 - Overview shows loaded subscriber counts, active plans and payment exceptions. Bounded results are labelled; these are not global revenue or availability metrics.
-- Subscribers: page through contacts and onboard a customer in one form that creates the subscriber, an active-plan service, the permanent PayBill account and an optional PPPoE login. The PayBill account is the PPPoE username. Router and password fields are optional; leave the router blank to configure it later. Existing contacts can still be opened to add another draft service and manage it.
+- Subscribers: page through contacts and onboard a customer in one form that creates the subscriber, an active-plan service, the permanent PayBill account, the first invoice and an optional PPPoE login with automatic renewal. The plan price pre-fills the amount owed; the PayBill account is the PPPoE username. Router and password fields are optional; leave the router blank to configure it later. Existing contacts can still be opened to add another draft service and manage it.
+- Subscriber detail shows plan, amount due, paid-until date, automatic-renewal state, PPPoE username and PayBill account. Manage service provides Connect now / Disconnect now, PPPoE configuration, renewal and expiry settings, and administrative holds.
 - Service plans: list and create active plans with price, upload/download rate and duration.
-- Invoices & receipts: select a subscriber, issue an immutable invoice, record confirmed cash, associate an eligible successful unvouchered transaction, allocate partial/full payment, and inspect allocation history and balances.
+- Invoices & receipts: select a subscriber to see their services, plans, PayBill accounts, amount due and paid-until dates; issue an immutable invoice pre-filled at the plan price, record confirmed cash, associate an eligible successful unvouchered transaction, allocate partial/full payment, and inspect allocation history and balances.
 - Payments: page through transaction outcomes.
 - Network: register routers and inspect RADIUS accounting state; per service, configure the PPPoE login and queue activation or suspension. Configuration saves the login; activation is a separate queued worker job, so "queued" is not "connected".
 - Payment settings: configure per-ISP M-Pesa Daraja or aggregator credentials and enable or disable each adapter.

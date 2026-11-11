@@ -41,7 +41,7 @@ npm audit --omit=dev
 
 Expected:
 
-- `37 passed, 1 skipped` suites, `384 passed, 6 skipped` tests.
+- `37 passed, 1 skipped` suites, `387 passed, 6 skipped` tests.
 - ESLint exits `0`.
 - Audit reports `found 0 vulnerabilities`.
 
@@ -79,7 +79,7 @@ directory.
 npm run test:coverage
 ```
 
-Expected: `390 passed` when `TEST_DATABASE_URL` is set (`384 passed, 6 skipped` without it), and coverage at or above:
+Expected: `393 passed` when `TEST_DATABASE_URL` is set (`387 passed, 6 skipped` without it), and coverage at or above:
 
 | Metric | Gate |
 |---|---|
@@ -276,7 +276,7 @@ gh run watch
 gh run view --log-failed
 ```
 
-The `CI / test` job must run 38 suites / 390 tests (integration included), the
+The `CI / test` job must run 38 suites / 393 tests (integration included), the
 audit gate, lint, and upload the coverage artifact. See
 [`go-live-checklist.md`](go-live-checklist.md) §6 for branch protection and
 common failures.
@@ -287,9 +287,9 @@ common failures.
 
 | Level | Pass means |
 |---|---|
-| Unit | 384 pass, 6 integration skipped, lint clean, audit 0 |
+| Unit | 387 pass, 6 integration skipped, lint clean, audit 0 |
 | Integration | 6 pass against real Postgres, throwaway schema removed |
-| Coverage | 390 pass and all four thresholds met |
+| Coverage | 393 pass and all four thresholds met |
 | Preflight | 0 failures; warnings only for genuinely unconfigured externals |
 | Smoke | `/health` 200, token routes 200/401 correctly, 404/400 codes and request id correct |
 | Backup | dump + sidecar created, read-back verification succeeded |

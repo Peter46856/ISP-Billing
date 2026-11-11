@@ -2,7 +2,9 @@
 
 ## ISP workflow
 
-Each subscriber service receives a permanent billing account, such as `P0000000001`. Older longer account numbers continue working unchanged. Existing services are backfilled during migration. Find it in **Subscribers → Open → Manage service**. Never use payer phone number as account ownership proof.
+Each subscriber service receives a permanent billing account, such as `P0000000001`. Older longer account numbers continue working unchanged. Existing services are backfilled during migration. It is shown on the subscriber detail page and in **Subscribers → Open → Manage service**, and it is also the PPPoE username when onboarding creates the login. Never use payer phone number as account ownership proof.
+
+Creating a subscriber with a plan in the admin portal issues the first invoice from the plan price immediately. Without automatic renewal, that invoice stays manual until a receipt is allocated. With automatic renewal enabled on the same form, the reconciliation worker also restricts unpaid access and restores it after payment.
 
 Subscriber portal: `/renew/?isp=<ISP slug>`. The subscriber signs in with their billing account and PPPoE password. The portal shows the plan, invoices, outstanding amounts, last applied access mode and this ISP PayBill shortcode. It sends an STK request for the total outstanding invoice balance; whole-KES STK limitations are checked rather than silently rounding. The request is permanently tied to the signed-in service. Hotspot purchases remain at `/login.html?isp=<slug>` and issue vouchers rather than PPPoE receipts.
 
@@ -23,7 +25,7 @@ No payment reversals are automatically processed. A provider reversal needs a se
 
 ## Automatic PPPoE billing
 
-Under **Manage service → Renewal & expiry settings**, set cycle days, approved tax basis points, restricted profile/rate and explicit network-review confirmation. Automation is disabled for existing services until configured. The reconciliation worker issues a prepaid calendar-period invoice if no current/future invoice exists, applies service-bound PayBill/STK receipt funds oldest-first, and queues access based on fully paid current invoices. Period boundaries use Africa/Nairobi dates. This is calendar-period billing: late payment covers the displayed period, not a fresh full-duration prepaid interval. Partial payments remain credited but do not grant paid access. Overpayments remain available for future invoices. An inactive plan is not silently replaced.
+Under **Manage service → Renewal & expiry settings**, set cycle days, approved tax basis points, restricted profile/rate and explicit network-review confirmation. The same policy can be enabled during one-screen onboarding when the router login is configured. Automation is disabled for existing services until configured. The reconciliation worker issues a prepaid calendar-period invoice if no current/future invoice exists, applies service-bound PayBill/STK receipt funds oldest-first, and queues access based on fully paid current invoices. Period boundaries use Africa/Nairobi dates. This is calendar-period billing: late payment covers the displayed period, not a fresh full-duration prepaid interval. Partial payments remain credited but do not grant paid access. Overpayments remain available for future invoices. An inactive plan is not silently replaced.
 
 Manual cash or other receipts use the existing reviewed receipt/allocation workflow. Once a current invoice is fully allocated, the same access rules apply. A manual suspension is a separate hold; paying an invoice never clears it. Draft/suspended services start with that hold when billing automation is first configured. Activation clears the hold but unpaid accounts still receive only restricted access. Failed router commands remain visible for operator review.
 
