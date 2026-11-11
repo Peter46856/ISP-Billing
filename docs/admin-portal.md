@@ -12,7 +12,7 @@ In multi-ISP mode, each admin chooses a username/password using a one-time invit
 - Service plans: list and create active plans with price, upload/download rate and duration.
 - Invoices & receipts: select a subscriber to see their services, plans, PayBill accounts, amount due and paid-until dates; issue an immutable invoice pre-filled at the plan price, record confirmed cash, associate an eligible successful unvouchered transaction, allocate partial/full payment, and inspect allocation history and balances.
 - Payments: page through transaction outcomes.
-- Network: register routers and inspect RADIUS accounting state; per service, configure the PPPoE login and queue activation or suspension. Configuration saves the login; activation is a separate queued worker job, so "queued" is not "connected".
+- Network: register routers, download a plan-aware RouterOS setup script, and inspect RADIUS accounting state; per service, configure the PPPoE login and queue activation or suspension. Configuration saves the login; activation is a separate queued worker job, so "queued" is not "connected".
 - Payment settings: configure per-ISP M-Pesa Daraja or aggregator credentials and enable or disable each adapter.
 - PayBill receipts, fraud review, payment exceptions, CPE/TR-069 and the software subscription have their own views.
 - Payment exceptions: read latest REVIEW events. Resolution remains in the existing audited API workflow.

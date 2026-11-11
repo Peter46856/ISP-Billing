@@ -31,6 +31,29 @@
         if (!response.ok) throw new Error(data.error || 'Request failed (' + response.status + ').');
         return data;
     }
+    async function download(route, filename) {
+        const issuedToken = token;
+        const response = await fetch((platformMode ? '/api/platform' : '/api/admin') + route, { headers: issuedToken ? { Authorization: 'Bearer ' + issuedToken } : {}, cache: 'no-store', credentials: 'omit' });
+        if (response.status === 401 && issuedToken) { logout('Your session ended. Please sign in again.'); throw new Error('Session ended.'); }
+        if (!response.ok) {
+            let message = 'Download failed (' + response.status + ').';
+            try { message = (await response.json()).error || message; } catch (_err) { /* non-JSON error body */ }
+            throw new Error(message);
+        }
+        if (issuedToken && issuedToken !== token) throw new Error('Session changed. Sign in again.');
+        const url = URL.createObjectURL(await response.blob());
+        const link = el('a'); link.href = url; link.download = filename;
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    async function downloadRouterScript(router) {
+        try {
+            notice('Preparing the router setup script…');
+            const name = 'hotspot-billing-' + String(router.name || 'router').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + '.rsc';
+            await download('/routers/' + encodeURIComponent(router.id) + '/setup.rsc', name);
+            notice('Setup script downloaded. Review it, replace the API password/source/portal placeholders, then import it. The saved router password is never included.');
+        } catch (err) { notice(err.message, true); }
+    }
     function table(columns, rows, empty = 'No records yet.') {
         const wrap = el('div', undefined, 'table-wrap'), t = el('table'), head = el('thead'), tr = el('tr');
         columns.forEach(c => { const th = el('th', c[0]); th.scope = 'col'; tr.append(th); }); head.append(tr); t.append(head);
@@ -161,9 +184,9 @@
     async function networkContent() {
         const [data,settings]=await Promise.all([api('/routers'),api('/gateways')]);
         const selected=settings.gateways.find(g=>g.provider_name==='MIKROTIK_ROUTER'&&g.is_active)?.configuration.nas_id;
-        const p=panel('MikroTik routers','Register multiple PPPoE routers. Hotspot provisioning currently uses one selected default router per ISP.',button('Add router',()=>routerForm()));
+        const p=panel('MikroTik routers','Register multiple PPPoE routers. Hotspot provisioning currently uses one selected default router per ISP. Setup script downloads a plan-aware RouterOS file you review and import; it never contains the saved router password.',button('Add router',()=>routerForm()));
         p.append(table([['Name',r=>r.name],['HTTPS address',r=>r.host+':'+r.port],['Hotspot default',r=>r.id===selected?'Selected':'—'],['RADIUS',r=>r.radius_enabled?'Bound to '+r.radius_source_ip:'Not bound'],['Actions',r=>{
-            const a=el('div',undefined,'actions');a.append(button('Edit',()=>routerForm(r),true),button('Test connection',()=>checkConnection('/routers/'+r.id+'/test'),true),button('Use for Hotspot',()=>modal('Set default Hotspot router','Future Hotspot provisioning uses this router. Existing sessions are not migrated.',[reason()],d=>api('/routers/'+r.id+'/hotspot','POST',d)),true));
+            const a=el('div',undefined,'actions');a.append(button('Edit',()=>routerForm(r),true),button('Test connection',()=>checkConnection('/routers/'+r.id+'/test'),true),button('Setup script',()=>downloadRouterScript(r),true),button('Use for Hotspot',()=>modal('Set default Hotspot router','Future Hotspot provisioning uses this router. Existing sessions are not migrated.',[reason()],d=>api('/routers/'+r.id+'/hotspot','POST',d)),true));
             if(!r.radius_enabled)a.append(button('Bind RADIUS',()=>modal('Bind RADIUS source','Requires a separately deployed FreeRADIUS bridge. Binding records the NAS source; it does not configure RouterOS or install FreeRADIUS.',[field('source_ip','NAS RADIUS source IPv4 address'),reason()],d=>api('/routers/'+r.id+'/radius','POST',d)),true));return a;
         }]],data.routers));return p;
     }

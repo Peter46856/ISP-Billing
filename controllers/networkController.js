@@ -1,6 +1,8 @@
 'use strict';
 const { query, withTransaction } = require('../db');
+const appConfig = require('../config/env');
 const { encryptSecret } = require('../utils/crypto');
+const { renderSetupScript } = require('../services/routerSetupScript');
 const logger = require('../utils/logger');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
@@ -36,6 +38,35 @@ async function listNas(req, res) {
     try {
         const result = await query('SELECT id, name, host, port, api_username, created_at, radius_enabled, radius_source_ip, radius_accounting_state, radius_reset_at FROM network_access_servers ORDER BY name LIMIT 200');
         return res.json({ routers: result.rows });
+    } catch (err) { return failure(res, err); }
+}
+async function downloadSetupScript(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid router ID.' });
+    try {
+        const router = await query('SELECT id, name, host, port, api_username FROM network_access_servers WHERE id = $1', [req.params.id]);
+        if (!router.rowCount) return res.status(404).json({ error: 'Router not found.' });
+        const plans = await query(`SELECT plan_name, speed_limit_up_down FROM pricing_plans
+            WHERE is_active = TRUE ORDER BY plan_name LIMIT 200`);
+        // Restricted profiles in use by enabled policies, so the generated
+        // script matches the values the worker will actually enforce.
+        const profiles = await query(`SELECT DISTINCT restricted_profile, restricted_rate FROM service_billing_policies
+            WHERE enabled = TRUE ORDER BY restricted_profile LIMIT 50`);
+        const script = renderSetupScript({
+            router: router.rows[0],
+            plans: plans.rows,
+            restrictedProfiles: profiles.rows,
+            publicBaseUrl: appConfig.publicBaseUrl,
+            apiAllowedSource: appConfig.mikrotik.apiAllowedSource,
+        });
+        const filename = 'hotspot-billing-' + String(router.rows[0].name)
+            .replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + '.rsc';
+        res.set({
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${filename}"`,
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'no-store',
+        });
+        return res.send(script);
     } catch (err) { return failure(res, err); }
 }
 async function configureService(req, res) {
@@ -103,4 +134,4 @@ async function getServiceNetwork(req, res) {
         return res.json({ network: config.rows[0], jobs: jobs.rows });
     } catch (err) { return failure(res, err); }
 }
-module.exports = { createNas, listNas, configureService, requestServiceState, getServiceNetwork };
+module.exports = { createNas, listNas, downloadSetupScript, configureService, requestServiceState, getServiceNetwork };

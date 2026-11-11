@@ -47,6 +47,41 @@ Passwords are AES-GCM encrypted using the existing application encryption key.
 `GET /routers` returns inventory without passwords. Creation and audit are atomic.
 There are no router-edit/delete/credential-rotation endpoints in this release.
 
+## Download a generated RouterOS setup script
+
+`GET /routers/{router-uuid}/setup.rsc` returns a downloadable
+`text/plain` RouterOS v7 script generated from the registered router, every
+active plan and the restricted profiles used by enabled billing policies. In the
+admin portal it is the **Setup script** action on the router row.
+
+The generated file creates:
+
+- the least-privilege `billing-api-group` and the registered API username;
+- a generated CA/server certificate and HTTPS `www-ssl` on the configured port;
+- an input firewall allow for the billing source followed by a drop for other
+  HTTPS input;
+- one PPP profile per active plan plus one Hotspot user profile per active plan,
+  using the plan rate as `rate-limit`;
+- the restricted renewal PPP profile(s), `billing-renewal` address list and
+  DNS/portal-only firewall rules;
+- walled-garden entries for the portal and mobile-money endpoints.
+
+Operator inputs are emitted as variables at the top of the file. The stored
+router password is never written into the script: `apiPassword` is always a
+placeholder and the script stops if it is not replaced with at least 16
+characters. `apiSource` comes from `MIKROTIK_API_ALLOWED_SOURCE` when set and is
+otherwise a placeholder. `portalHost`/`portalIp` come from `PUBLIC_BASE_URL`;
+a DNS hostname produces a portal address-list placeholder because the address
+list needs an IP address.
+
+The script is deliberately not a complete network deployment. It does not
+create the PPPoE server/interface, IP pools, routing, NAT or hotspot server, and
+it does not overwrite an existing API user password, certificate or profile.
+Existing profiles with the same name are left unchanged. Review rule order
+before importing: the restricted firewall rules are appended and must sit before
+FastTrack or broad accept rules. Import, then run **Test connection** and verify
+the profile rate and restricted access path before enabling automatic renewal.
+
 ## Configure a draft PPPoE service
 
 Create a subscriber and PPPOE service through the subscriber APIs first, or in

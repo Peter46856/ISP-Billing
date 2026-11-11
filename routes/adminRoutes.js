@@ -70,6 +70,7 @@ router.put('/services/:id/radius-policy', radiusRecovery.setPolicy);
 router.get('/services/:id/login-reservations', radiusRecovery.listReservations);
 router.post('/radius-sessions/:id/close-stale', radiusRecovery.closeStaleSession);
 router.get('/routers', network.listNas);
+router.get('/routers/:id/setup.rsc', network.downloadSetupScript);
 router.get('/routers/:id/radius-events', radiusRecovery.listNasEvents);
 router.post('/services/:id/network', network.configureService);
 router.get('/services/:id/network', network.getServiceNetwork);

@@ -110,6 +110,9 @@ const config = Object.freeze({
         user: optionalEnv('MIKROTIK_USER', ''),
         password: optionalEnv('MIKROTIK_PASSWORD', ''),
         useSsl: toBool(process.env.MIKROTIK_USE_SSL, true),
+        // Public IP or CIDR of this billing server. When set, the generated
+        // RouterOS setup script restricts the REST API user and firewall to it.
+        apiAllowedSource: optionalEnv('MIKROTIK_API_ALLOWED_SOURCE', ''),
     }),
 
     mpesa: Object.freeze({
