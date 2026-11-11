@@ -14,10 +14,10 @@ In multi-ISP mode, each admin chooses a username/password using a one-time invit
 - Payments: page through transaction outcomes.
 - Network: register routers, download a plan-aware RouterOS setup script, and inspect RADIUS accounting state; per service, configure the PPPoE login and queue activation or suspension. Configuration saves the login; activation is a separate queued worker job, so "queued" is not "connected".
 - Payment settings: configure per-ISP M-Pesa Daraja or aggregator credentials and enable or disable each adapter.
-- PayBill receipts, fraud review, payment exceptions, CPE/TR-069 and the software subscription have their own views.
+- PayBill receipts: filter unmatched/matched, search by account or receipt, see the unmatched total, oldest age and how many exceed the review threshold, page past the newest rows, and match a reviewed receipt to its permanent billing account.
 - Payment exceptions: read latest REVIEW events. Resolution remains in the existing audited API workflow.
 
-The billing selector loads up to 200 subscribers; invoice, receipt and allocation lists show the latest 200 records. Subscriber/payment directory pages load 50 at a time. Larger billing directories, search and expanded history navigation are subsequent improvements. Exception resolution, plan editing, reversal operations and granular staff permissions are not exposed by this portal.
+The billing selector loads up to 200 subscribers; invoice, receipt and allocation lists show the latest 200 records. Subscriber/payment directory pages load 50 at a time. The PayBill view pages 50 at a time with a status filter and account/receipt search. Larger billing directories and expanded history navigation are subsequent improvements. Exception resolution, plan editing, reversal operations and granular staff permissions are not exposed by this portal.
 
 Creating a subscriber with a plan produces a service and permanent PayBill account. Leave the optional router and password fields blank to configure the PPPoE login later from **Manage service**. Selecting **Connect on create** queues the first router job; it is still applied by the worker, not by the form. With automatic renewal on, that first job starts in the depleted state because the first invoice is unpaid. The subscriber and service pages show the last applied access state, including "Disconnected (unpaid)", so queued and completed changes are not confused.
 

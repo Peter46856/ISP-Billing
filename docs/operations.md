@@ -400,7 +400,10 @@ groups:
 
 `GET /health/attention` remains the fast human/uptime check: it returns `503`
 with a JSON report when something needs an operator (stuck payments, queue
-failure, etc.). Point external uptime monitors at `/health`, and your alerting
+failure, an unmatched PayBill confirmation older than
+`PAYBILL_REVIEW_STALE_MINUTES`, etc.). The PayBill field `paybillReviewStale`
+counts review rows past that age; it is not a substitute for reconciling the
+provider statement. Point external uptime monitors at `/health`, and your alerting
 stack at `/metrics`.
 
 ---

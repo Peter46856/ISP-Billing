@@ -58,7 +58,7 @@ async function getAttention(req, res) {
     if (!expected) return res.status(404).json({ error: 'Not found.' });
     if (!tokenMatches(presentedToken(req), expected)) return res.status(401).json({ error: 'Unauthorized.' });
     try {
-        const report = await collectAttention();
+        const report = await collectAttention(config.ops.paybillReviewStaleMinutes);
         return res.status(report.attention ? 503 : 200).json(report);
     } catch (_err) {
         return res.status(503).json({ attention: true, error: 'Attention check failed.' });

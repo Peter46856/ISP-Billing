@@ -20,11 +20,12 @@ function app() {
     return server;
 }
 
-function counts(review, provisioning, network) {
+function counts(review, provisioning, network, stalePaybill = 0) {
     query
         .mockResolvedValueOnce({ rows: [{ count: review }] })
         .mockResolvedValueOnce({ rows: [{ count: provisioning }] })
-        .mockResolvedValueOnce({ rows: [{ count: network }] });
+        .mockResolvedValueOnce({ rows: [{ count: network }] })
+        .mockResolvedValueOnce({ rows: [{ count: stalePaybill }] });
 }
 
 beforeEach(() => query.mockReset());
@@ -40,6 +41,7 @@ test('clear queues return 200', async () => {
         paymentEventsInReview: 0,
         provisioningFailed: 0,
         networkJobsFailed: 0,
+        paybillReviewStale: 0,
     });
 });
 
@@ -55,6 +57,17 @@ test('review events and failed network jobs return 503', async () => {
         provisioningFailed: 0,
         networkJobsFailed: 1,
     });
+});
+
+test('an old unmatched PayBill confirmation raises attention', async () => {
+    counts(0, 0, 0, 3);
+    const response = await request(app())
+        .get('/health/attention')
+        .set('x-ops-token', 'attention-token-for-unit-tests-32');
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ attention: true, paybillReviewStale: 3 });
+    expect(query.mock.calls[3][0]).toContain("status = 'REVIEW'");
+    expect(query.mock.calls[3][1]).toEqual([60]);
 });
 
 test('a wrong token is rejected before the database is queried', async () => {

@@ -51,7 +51,7 @@ router.post('/invoices', invoices.issue);
 router.get('/invoices/:id', invoices.get);
 router.get('/subscribers/:id/invoices', invoices.list);
 
-router.get('/paybill-payments',async(_req,res)=>{try{return res.json({payments:(await require('../db').query('SELECT id,receipt_number,account_reference,amount_minor::text,status,service_id,created_at FROM mpesa_c2b_payments ORDER BY created_at DESC LIMIT 100')).rows});}catch(_err){return res.status(503).json({error:'Could not load PayBill payments.'});}});
+router.get('/paybill-payments',require('../controllers/paybillController').list);
 router.post('/paybill-payments/:id/match',async(req,res)=>{try{return res.json({payment:await require('../services/c2bPayments').matchPayment(req.params.id,req.body,req.admin.sub)});}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Payment matching failed.'});}});
 router.put('/services/:id/billing-policy',async(req,res)=>{try{return res.json(await require('../services/serviceBilling').savePolicy(req.params.id,req.body,req.admin.sub));}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Billing policy update failed.'});}});
 router.put('/services/:id/restrictions',async(req,res)=>{try{return res.json(await require('../services/serviceBilling').setServiceRestriction(req.params.id,req.body,req.admin.sub));}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Service restriction update failed.'});}});

@@ -173,6 +173,9 @@ const config = Object.freeze({
 
     ops: Object.freeze({
         healthToken: optionalEnv('OPS_HEALTH_TOKEN', ''),
+        // An unmatched PayBill confirmation older than this is reported by
+        // /health/attention so it cannot sit unnoticed after go-live.
+        paybillReviewStaleMinutes: toInt(process.env.PAYBILL_REVIEW_STALE_MINUTES, 60),
     }),
 
     workers: Object.freeze({

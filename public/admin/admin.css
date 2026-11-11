@@ -5,3 +5,5 @@ aside{min-width:0}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.stat{min
 #invitation-dialog input{font-size:14px}#invitation-dialog .actions{margin-bottom:8px}
 
 @media(max-width:850px){aside nav{flex-wrap:wrap;overflow:visible}aside nav button{flex:1 1 140px}}
+
+.filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:0 0 16px}.filters label{margin:0;flex:1 1 220px}
