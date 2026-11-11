@@ -47,7 +47,7 @@ async function recordReceipt(body, actor, ip) {
 async function allocatePayment(body, actor, ip) {
     const { receipt_id, invoice_id, request_key, amount_minor, reason } = body || {};
     if (!uuid(receipt_id) || !uuid(invoice_id) || !key(request_key) || !amount(amount_minor) || !reasonValid(reason)) throw problem('Provide receipt_id, invoice_id, request_key, positive amount_minor string and reason (10-1000 characters).', 400);
-    return withTransaction(async client => {
+    const { service_id, ...result } = await withTransaction(async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['allocation:' + request_key]);
         const prior = await client.query('SELECT * FROM billing_allocations WHERE request_key = $1', [request_key]);
         if (prior.rowCount) {
@@ -58,7 +58,7 @@ async function allocatePayment(body, actor, ip) {
         // Every writer takes the receipt lock before the invoice lock.
         const receipt = await client.query('SELECT * FROM billing_receipts WHERE id = $1 FOR UPDATE', [receipt_id]);
         if (!receipt.rowCount) throw problem('Receipt not found.', 404);
-        const invoice = await client.query('SELECT * FROM billing_invoices WHERE id = $1 FOR UPDATE', [invoice_id]);
+        const invoice = await client.query('SELECT id, service_id FROM billing_invoices WHERE id = $1 FOR UPDATE', [invoice_id]);
         if (!invoice.rowCount) throw problem('Invoice not found.', 404);
         if (receipt.rows[0].subscriber_id !== invoice.rows[0].subscriber_id) throw problem('Receipt and invoice must belong to the same subscriber.');
         const balances = await client.query(`SELECT r.unallocated_minor, i.outstanding_minor FROM billing_receipt_balances r
@@ -66,10 +66,14 @@ async function allocatePayment(body, actor, ip) {
         const balance = balances.rows[0];
         if (BigInt(amount_minor) > BigInt(balance.unallocated_minor)) throw problem('Allocation exceeds available receipt funds.');
         if (BigInt(amount_minor) > BigInt(balance.outstanding_minor)) throw problem('Allocation exceeds the invoice outstanding balance.');
-        const result = await client.query(`INSERT INTO billing_allocations (receipt_id, invoice_id, request_key, amount_minor, reason)
+        const allocation = await client.query(`INSERT INTO billing_allocations (receipt_id, invoice_id, request_key, amount_minor, reason)
             VALUES ($1,$2,$3,$4,$5) RETURNING *`, [receipt_id, invoice_id, request_key, amount_minor, reason.trim()]);
-        await audit(client, actor, ip, 'ALLOCATE_INVOICE_PAYMENT', result.rows[0].id, { receipt_id, invoice_id, amount_minor, reason: reason.trim() });
-        return { allocation: result.rows[0], replayed: false };
+        await audit(client, actor, ip, 'ALLOCATE_INVOICE_PAYMENT', allocation.rows[0].id, { receipt_id, invoice_id, amount_minor, reason: reason.trim() });
+        return { allocation: allocation.rows[0], replayed: false, service_id: invoice.rows[0].service_id };
     });
+    // A manual allocation may settle the current period; reconnect immediately
+    // instead of waiting for the next reconciliation pass.
+    if (!result.replayed && service_id) await require('./accessReaction').reactToServicePayment(service_id);
+    return result;
 }
 module.exports = { recordReceipt, allocatePayment };

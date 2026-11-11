@@ -13,7 +13,7 @@ async function runServiceNetworkPass() {
     // Row locks span the bounded router calls. Process death releases them;
     // a command whose router result preceded a DB rollback is replayed idempotently.
     return withTransaction(async client => {
-        const result = await client.query(`SELECT j.id, j.operation, j.attempts, j.service_id,
+        const result = await client.query(`SELECT j.id, j.operation, j.target_mode, j.attempts, j.service_id,
             c.username, c.encrypted_password, c.profile_name, c.expected_rate, c.auth_mode, b.restricted_profile, b.restricted_rate, n.radius_enabled, n.host, n.port, n.api_username,
             n.encrypted_password AS nas_password
             FROM service_network_jobs j
@@ -35,7 +35,7 @@ async function runServiceNetworkPass() {
         const status = error ? (attempts >= 8 ? 'FAILED' : 'PENDING') : 'SUCCESS';
         await client.query(`UPDATE service_network_jobs SET status = $1, attempts = $2,
             last_error = $3, next_attempt_at = NOW() + interval '30 seconds' WHERE id = $4`, [status, attempts, error, job.id]);
-        if(!error) await client.query('UPDATE service_billing_policies SET applied_mode=$1 WHERE service_id=$2',[job.operation==='DISABLE'?'HOLD':job.operation==='RESTRICT'?'RESTRICTED':'PAID',job.service_id]);
+        if(!error) await client.query('UPDATE service_billing_policies SET applied_mode=$1 WHERE service_id=$2',[job.target_mode||(job.operation==='DISABLE'?'HOLD':job.operation==='RESTRICT'?'RESTRICTED':'PAID'),job.service_id]);
         if (!error || status === 'FAILED') {
             await client.query('UPDATE subscriber_services SET status = $1 WHERE id = $2',
                 [error ? 'ERROR' : (job.operation === 'DISABLE' ? 'SUSPENDED' : 'ACTIVE'), job.service_id]);

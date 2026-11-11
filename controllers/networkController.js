@@ -126,8 +126,12 @@ async function requestServiceState(req, res) {
 async function getServiceNetwork(req, res) {
     if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid service ID.' });
     try {
-        const config = await query(`SELECT s.id, s.status, c.nas_id, c.username, c.profile_name, c.auth_mode, c.max_sessions FROM subscriber_services s
-            LEFT JOIN service_network_configs c ON c.service_id = s.id WHERE s.id = $1`, [req.params.id]);
+        const config = await query(`SELECT s.id, s.status, c.nas_id, c.username, c.profile_name, c.auth_mode, c.max_sessions,
+            COALESCE(b.enabled, FALSE) AS auto_billing, COALESCE(b.applied_mode, 'UNKNOWN') AS access_mode,
+            COALESCE(b.manual_hold, FALSE) AS manual_hold, COALESCE(b.admin_disabled, FALSE) AS admin_disabled
+            FROM subscriber_services s
+            LEFT JOIN service_network_configs c ON c.service_id = s.id
+            LEFT JOIN service_billing_policies b ON b.service_id = s.id WHERE s.id = $1`, [req.params.id]);
         if (!config.rowCount) return res.status(404).json({ error: 'Service not found.' });
         const jobs = await query(`SELECT id, operation, status, attempts, last_error, created_at FROM service_network_jobs
             WHERE service_id = $1 ORDER BY created_at DESC LIMIT 50`, [req.params.id]);

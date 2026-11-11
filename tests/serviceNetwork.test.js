@@ -70,6 +70,13 @@ test.each([['ENABLE', 'ACTIVE'], ['DISABLE', 'SUSPENDED']])('worker confirms %s 
     expect(client.query.mock.calls[3][1]).toEqual([status, id]);
     expect(client.query.mock.calls[4][0]).toContain('admin_audit_log');
 });
+test('worker records the stored target mode for shared DISABLE jobs', async () => {
+    client.query.mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'job', service_id: id, attempts: 0, operation: 'DISABLE', target_mode: 'DISCONNECTED' }] })
+        .mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({});
+    applyPppoePolicy.mockResolvedValue();
+    await runServiceNetworkPass();
+    expect(client.query.mock.calls[2][1]).toEqual(['DISCONNECTED', id]);
+});
 test('router failure retains pending state for retry', async () => {
     job(); applyPppoePolicy.mockRejectedValue(new Error('router offline'));
     await runServiceNetworkPass();

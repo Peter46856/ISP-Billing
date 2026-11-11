@@ -2,7 +2,9 @@ jest.mock('../services/mpesaReceiptClaims',()=>({claimReceipt:jest.fn().mockReso
 'use strict';
 jest.mock('../db', () => ({ query: jest.fn(), withTransaction: jest.fn() }));
 jest.mock('../services/voucherGenerator', () => ({ generateUniqueVoucherCredentials: jest.fn().mockResolvedValue({ username: 'voucher', password: 'secret' }) }));
+jest.mock('../services/accessReaction', () => ({ reactToServicePayment: jest.fn() }));
 const { query, withTransaction } = require('../db');
+const { reactToServicePayment } = require('../services/accessReaction');
 const { finalizeTransaction } = require('../services/transactionProcessor');
 const callback = { referenceId: 'checkout', newReferenceId: 'receipt', provider: 'MPESA_DARAJA', isSuccess: true, amount: 20, phone: '254712345678', rawPayload: {} };
 let client;
@@ -34,6 +36,17 @@ test('duplicate success does not issue a second voucher or job', async () => {
         .mockResolvedValueOnce({ rows: [{ username: 'voucher' }] });
     expect((await finalizeTransaction(callback)).status).toBe('ALREADY_PROCESSED');
     expect(client.query).toHaveBeenCalledTimes(2);
+    expect(reactToServicePayment).not.toHaveBeenCalled();
+});
+test('PPPoE success records a service receipt and reacts immediately', async () => {
+    client.query.mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'tx', status: 'PENDING', amount: '20', phone: callback.phone, service_id: 'svc' }] })
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'svc', subscriber_id: 'subscriber' }] })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({ rows: [{ id: 'receipt' }] })
+        .mockResolvedValueOnce({});
+    expect((await finalizeTransaction(callback)).status).toBe('SUCCESS');
+    expect(client.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO billing_receipts'))).toBe(true);
+    expect(reactToServicePayment).toHaveBeenCalledWith('svc');
 });
 test('late failure cannot overwrite a settled payment', async () => {
     query.mockResolvedValueOnce({ rowCount: 0, rows: [] });

@@ -2,6 +2,7 @@
 const crypto=require('crypto');
 const {query,withTransaction}=require('../db');
 const {gateway}=require('./tenantGateways');
+const {reactToServicePayment}=require('./accessReaction');
 const error=(message,status=400)=>Object.assign(new Error(message),{status});
 function minorUnits(value){
     if(typeof value!=='string'||!/^\d{1,10}(\.\d{1,2})?$/.test(value))throw error('Invalid payment amount.');
@@ -30,7 +31,7 @@ async function settlementShortcode(){
 async function receiveConfirmation(body){
     const input=normalize(body),mpesa={shortcode:await settlementShortcode()};
     if(input.shortcode!==String(mpesa.shortcode))throw error('PayBill shortcode does not match this ISP.',403);
-    return withTransaction(async client=>{
+    const result=await withTransaction(async client=>{
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['c2b:'+input.receipt]);
         const prior=(await client.query('SELECT * FROM mpesa_c2b_payments WHERE receipt_number=$1',[input.receipt])).rows[0];
         if(prior){if(prior.shortcode!==input.shortcode||prior.account_reference!==input.account||prior.amount_minor!==input.minor)throw error('Conflicting receipt replay.',409);return {payment:prior,replayed:true};}
@@ -42,14 +43,18 @@ async function receiveConfirmation(body){
         }
         return {payment,replayed:false};
     });
+    if(!result.replayed&&result.payment?.service_id)await reactToServicePayment(result.payment.service_id);
+    return result;
 }
 async function matchPayment(id,body,actor){
     if(!/^[a-f0-9-]{36}$/i.test(id)||!/^P(?:[0-9]{10}|[A-F0-9]{16})$/.test(body?.billing_account||'')||typeof body.reason!=='string'||body.reason.trim().length<10||body.reason.length>1000)throw error('Receipt ID, permanent billing account and reason required.');
-    return withTransaction(async client=>{
+    const result=await withTransaction(async client=>{
         const payment=(await client.query('SELECT * FROM mpesa_c2b_payments WHERE id=$1 FOR UPDATE',[id])).rows[0];if(!payment)throw error('Payment not found.',404);if(payment.receipt_id)throw error('Payment already matched; reassignment is not permitted.',409);
         const service=(await client.query(`SELECT id,subscriber_id,access_type FROM subscriber_services WHERE billing_account=$1 FOR SHARE`,[body.billing_account])).rows[0];if(!service)throw error('Service account not found.',404);
-        const result=await attach(client,payment,service,actor);await audit(client,actor,id,{reason:body.reason.trim(),original_reference:payment.account_reference});return result;
+        const attached=await attach(client,payment,service,actor);await audit(client,actor,id,{reason:body.reason.trim(),original_reference:payment.account_reference});return attached;
     });
+    await reactToServicePayment(result.service_id);
+    return result;
 }
 // All invoice/receipt writers lock receipts before invoices. Allocate only to the
 // service named by the PayBill account, never another service sharing its phone.

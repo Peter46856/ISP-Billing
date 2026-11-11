@@ -90,6 +90,7 @@ async function finalizeTransaction(normalized) {
     }
 
     let dbResult;
+    let paidServiceId = null;
     try {
         dbResult = await withTransaction(async (client) => {
             const txResult = await client.query(
@@ -137,6 +138,7 @@ async function finalizeTransaction(normalized) {
                 await client.query("UPDATE transactions SET status='SUCCESS',receipt_reference=$1,raw_callback_payload=$2,updated_at=NOW() WHERE id=$3",[newReferenceId||referenceId,JSON.stringify(rawPayload),transactionRow.id]);
                 await client.query("INSERT INTO billing_receipts(subscriber_id,source,external_reference,transaction_id,amount_minor,reason,target_invoice_id) VALUES($1,'TRANSACTION',$2,$3,$4,'Confirmed PPPoE subscriber mobile-money payment',$5)",[service.subscriber_id,referenceId,transactionRow.id,minor,transactionRow.billing_invoice_id||null]);
                 await client.query("INSERT INTO admin_audit_log(admin_username,action,resource_type,resource_id,details_json) VALUES('payment-worker','RECORD_PPPOE_PAYMENT','transactions',$1,$2)",[transactionRow.id,JSON.stringify({service_id:service.id,amount_minor:minor})]);
+                paidServiceId = service.id;
                 return {status:'SUCCESS',transactionId:transactionRow.id};
             }
             const plan = await resolvePricingPlan(client, transactionRow, amount);
@@ -194,6 +196,10 @@ async function finalizeTransaction(normalized) {
     if (dbResult.status === 'ALREADY_PROCESSED') {
         return dbResult;
     }
+
+    // PPPoE payments settle invoice balances and reconnect access immediately.
+    // A reaction failure is logged internally; the reconciliation worker retries.
+    if (paidServiceId) await require('./accessReaction').reactToServicePayment(paidServiceId);
 
     // The durable worker owns all router provisioning; callbacks never depend on router availability.
     return {

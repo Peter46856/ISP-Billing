@@ -62,20 +62,24 @@ function onboardingInput(body) {
         const taxBps = body.tax_bps === undefined || body.tax_bps === '' ? 0 : Number(body.tax_bps);
         const restrictedProfile = optionalText(body.restricted_profile, 100);
         const restrictedRate = body.restricted_rate || '128k/128k';
+        const depletionAction = body.depletion_action === undefined || body.depletion_action === '' ? 'RESTRICT' : body.depletion_action;
         const reviewed = body.network_reviewed === true || body.network_reviewed === 'true';
         if (restrictedProfile === undefined || !Number.isInteger(cycleDays) || cycleDays < 1 || cycleDays > 366 ||
             !Number.isInteger(taxBps) || taxBps < 0 || taxBps > 10000 ||
-            !/^\d+[kKmMgG]?\/\d+[kKmMgG]?$/.test(restrictedRate) || !reviewed) {
-            throw problem('Confirm the restricted renewal profile is configured and provide valid cycle days, tax rate and restricted rate.', 400);
+            !/^\d+[kKmMgG]?\/\d+[kKmMgG]?$/.test(restrictedRate) || !['RESTRICT', 'DISCONNECT'].includes(depletionAction) || !reviewed) {
+            throw problem('Confirm the restricted renewal profile is configured and provide valid cycle days, tax rate, restricted rate and depletion action.', 400);
         }
-        billing = { enabled: true, cycleDays, taxBps, restrictedProfile: restrictedProfile || 'billing-renewal', restrictedRate };
+        billing = { enabled: true, cycleDays, taxBps, restrictedProfile: restrictedProfile || 'billing-renewal', restrictedRate, depletionAction };
     }
+    const connectNow = body.connect_now === true || body.connect_now === 'true';
+    if (connectNow && !network) throw problem('Configure the router and PPPoE password before connecting the service now.', 400);
     return {
         planId,
         accessType: body.access_type,
         serviceReference: serviceReference || 'SRV-' + crypto.randomBytes(6).toString('hex'),
         network,
         billing,
+        connectNow,
     };
 }
 
@@ -133,10 +137,10 @@ async function createSubscriber(req, res) {
             }
 
             if (onboarding.billing) {
-                await client.query(`INSERT INTO service_billing_policies (service_id, enabled, cycle_days, tax_bps, restricted_profile, restricted_rate)
-                    VALUES ($1, TRUE, $2, $3, $4, $5)`,
+                await client.query(`INSERT INTO service_billing_policies (service_id, enabled, cycle_days, tax_bps, restricted_profile, restricted_rate, depletion_action)
+                    VALUES ($1, TRUE, $2, $3, $4, $5, $6)`,
                 [service.id, onboarding.billing.cycleDays, onboarding.billing.taxBps,
-                    onboarding.billing.restrictedProfile, onboarding.billing.restrictedRate]);
+                    onboarding.billing.restrictedProfile, onboarding.billing.restrictedRate, onboarding.billing.depletionAction]);
                 await audit(client, req, 'SET_SERVICE_BILLING_POLICY', 'subscriber_services', service.id, {
                     ...onboarding.billing, source: 'SUBSCRIBER_ONBOARDING',
                 });
@@ -162,7 +166,24 @@ async function createSubscriber(req, res) {
                 }, req.admin.sub, req.ip);
                 invoice = issued.invoice;
             }
-            return { subscriber, service, network, invoice, billing: onboarding.billing };
+            // Optional immediate activation. With automatic billing on, the first
+            // invoice is already due, so start in the depleted state instead of
+            // briefly granting unpaid access.
+            let job = null;
+            if (onboarding.connectNow) {
+                const targetMode = !onboarding.billing ? 'PAID'
+                    : onboarding.billing.depletionAction === 'DISCONNECT' ? 'DISCONNECTED' : 'RESTRICTED';
+                const operation = targetMode === 'PAID' ? 'ENABLE' : targetMode === 'RESTRICTED' ? 'RESTRICT' : 'DISABLE';
+                job = (await client.query(`INSERT INTO service_network_jobs (service_id, operation, target_mode)
+                    VALUES ($1, $2, $3) RETURNING id, operation, target_mode, status`,
+                [service.id, operation, targetMode])).rows[0];
+                service.status = targetMode === 'PAID' ? 'PROVISIONING' : 'SUSPEND_PENDING';
+                await client.query('UPDATE subscriber_services SET status = $1 WHERE id = $2', [service.status, service.id]);
+                await audit(client, req, 'QUEUE_SERVICE_NETWORK', 'subscriber_services', service.id, {
+                    job_id: job.id, operation, target_mode: targetMode, source: 'SUBSCRIBER_ONBOARDING',
+                });
+            }
+            return { subscriber, service, network, invoice, billing: onboarding.billing, job };
         });
         return res.status(201).json(result);
     } catch (err) { return error(res, err); }
@@ -185,12 +206,19 @@ async function getSubscriber(req, res) {
         const services = await query(`SELECT s.id, s.billing_account, s.service_reference, s.access_type, s.plan_id,
                 p.plan_name, p.price_kes, p.speed_limit_up_down, s.status, s.created_at,
                 c.username AS pppoe_username, COALESCE(b.enabled, FALSE) AS auto_billing,
+                COALESCE(b.applied_mode, 'UNKNOWN') AS access_mode,
+                COALESCE(b.manual_hold, FALSE) AS manual_hold,
+                COALESCE(b.admin_disabled, FALSE) AS admin_disabled,
+                j.operation AS last_job_operation, j.status AS last_job_status,
+                j.last_error AS last_job_error, j.created_at AS last_job_at,
                 (SELECT COALESCE(SUM(i.outstanding_minor), 0)::text FROM billing_invoice_balances i WHERE i.service_id = s.id) AS outstanding_minor,
                 (SELECT MAX(i.period_end)::text FROM billing_invoice_balances i WHERE i.service_id = s.id AND i.outstanding_minor = 0) AS covered_until
             FROM subscriber_services s
             JOIN pricing_plans p ON p.id = s.plan_id
             LEFT JOIN service_network_configs c ON c.service_id = s.id
             LEFT JOIN service_billing_policies b ON b.service_id = s.id
+            LEFT JOIN LATERAL (SELECT operation, status, last_error, created_at FROM service_network_jobs
+                WHERE service_id = s.id ORDER BY created_at DESC, id DESC LIMIT 1) j ON TRUE
             WHERE s.subscriber_id = $1 ORDER BY s.created_at, s.id`, [req.params.id]);
         return res.json({ subscriber: subscriber.rows[0], services: services.rows });
     } catch (err) { return error(res, err); }

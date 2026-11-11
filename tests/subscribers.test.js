@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 const serviceId = '12345678-1234-4234-8234-123456789014';
 function mockOnboarding({ access = 'PPPOE', planName = 'Home 10M', price = '1500.00', account = 'P0000000001' } = {}) {
-    client.query.mockImplementation(async sql => {
+    client.query.mockImplementation(async (sql, params = []) => {
         if (sql.includes('INSERT INTO subscribers')) return { rows: [{ id }] };
         if (sql.includes('SELECT id, plan_name, speed_limit_up_down, price_kes')) {
             return { rowCount: 1, rows: [{ id: 1, plan_name: planName, speed_limit_up_down: '5M/10M', price_kes: price }] };
@@ -37,6 +37,9 @@ function mockOnboarding({ access = 'PPPOE', planName = 'Home 10M', price = '1500
                 id: '12345678-1234-4234-8234-123456789015', invoice_number: 7,
                 period_start: '2026-11-11', period_end: '2026-12-11', total_minor: '150000', outstanding_minor: '150000',
             }] };
+        }
+        if (sql.includes('INSERT INTO service_network_jobs')) {
+            return { rows: [{ id: 'job', operation: params[1], target_mode: params[2], status: 'PENDING' }] };
         }
         return {};
     });
@@ -100,7 +103,7 @@ test('onboarding can enable automatic billing with the approved cycle and tax', 
     });
     expect(res.status).toBe(201);
     const policy = client.query.mock.calls.find(call => call[0].includes('INSERT INTO service_billing_policies'));
-    expect(policy[1]).toEqual([serviceId, 30, 1600, 'billing-renewal', '128k/128k']);
+    expect(policy[1]).toEqual([serviceId, 30, 1600, 'billing-renewal', '128k/128k', 'RESTRICT']);
     const invoiceInsert = client.query.mock.calls.find(call => call[0].includes('INSERT INTO billing_invoices'));
     expect(invoiceInsert[1][8]).toBe('150000');
     expect(invoiceInsert[1][9]).toBe(1600);
@@ -121,6 +124,60 @@ test('automatic billing requires the restricted profile review', async () => {
     });
     expect(res.status).toBe(400);
     expect(withTransaction).not.toHaveBeenCalled();
+});
+test('onboarding rejects an unknown depletion action before any database work', async () => {
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', nas_id: id, password: 'access-secret',
+        billing_enabled: true, network_reviewed: true, depletion_action: 'DELETE',
+    });
+    expect(res.status).toBe(400);
+    expect(withTransaction).not.toHaveBeenCalled();
+});
+test('connect on create requires a configured router and password', async () => {
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', connect_now: true,
+    });
+    expect(res.status).toBe(400);
+    expect(withTransaction).not.toHaveBeenCalled();
+});
+test('connect on create without automatic billing queues activation', async () => {
+    mockOnboarding();
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', nas_id: id, password: 'access-secret', connect_now: true,
+    });
+    expect(res.status).toBe(201);
+    const job = client.query.mock.calls.find(call => call[0].includes('INSERT INTO service_network_jobs'));
+    expect(job[1]).toEqual([serviceId, 'ENABLE', 'PAID']);
+    expect(res.body.job).toMatchObject({ operation: 'ENABLE', target_mode: 'PAID' });
+    expect(res.body.service.status).toBe('PROVISIONING');
+});
+test('connect on create with automatic billing starts in the depleted state', async () => {
+    mockOnboarding();
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', nas_id: id, password: 'access-secret', connect_now: true,
+        billing_enabled: true, depletion_action: 'DISCONNECT', network_reviewed: true,
+    });
+    expect(res.status).toBe(201);
+    const policy = client.query.mock.calls.find(call => call[0].includes('INSERT INTO service_billing_policies'));
+    expect(policy[1][5]).toBe('DISCONNECT');
+    const job = client.query.mock.calls.find(call => call[0].includes('INSERT INTO service_network_jobs'));
+    expect(job[1]).toEqual([serviceId, 'DISABLE', 'DISCONNECTED']);
+    expect(res.body.service.status).toBe('SUSPEND_PENDING');
+});
+test('connect on create with automatic billing and the default policy restricts access', async () => {
+    mockOnboarding();
+    const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({
+        external_reference: 'customer-1', display_name: 'Alice', phone: '0712345678',
+        plan_id: 1, access_type: 'PPPOE', nas_id: id, password: 'access-secret', connect_now: true,
+        billing_enabled: true, network_reviewed: true,
+    });
+    expect(res.status).toBe(201);
+    expect(client.query.mock.calls.find(call => call[0].includes('INSERT INTO service_network_jobs'))[1])
+        .toEqual([serviceId, 'RESTRICT', 'RESTRICTED']);
 });
 test('PPPoE onboarding with a router requires a password before any database work', async () => {
     const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({

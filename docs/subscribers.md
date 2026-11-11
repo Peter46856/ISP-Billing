@@ -56,6 +56,8 @@ PPPoE login and automatic renewal policy in a single transaction. Omitting
   "tax_bps": 1600,
   "restricted_profile": "billing-renewal",
   "restricted_rate": "128k/128k",
+  "depletion_action": "RESTRICT",
+  "connect_now": true,
   "network_reviewed": true
 }
 ```
@@ -78,10 +80,13 @@ services are voucher-funded and do not receive a subscription invoice.
 Automatic renewal is optional and requires the PPPoE login. Set `billing_enabled`
 to `true`, provide the cycle/tax/restricted settings, and confirm
 `network_reviewed` only after the restricted renewal profile and its firewall
-have been configured on the router. With it enabled, the billing worker issues
-each following cycle, restricts access when the invoice is unpaid, and restores
-paid access after a receipt is allocated. Omitting the block creates no policy;
-invoices then remain manual until the policy is saved from **Manage service**.
+have been configured on the router. `depletion_action` is `RESTRICT` (default:
+keep renewal-portal access through the restricted profile) or `DISCONNECT`
+(disable the PPPoE secret completely). With it enabled, the billing worker
+issues each following cycle, applies the depletion action when the invoice is
+unpaid, and restores paid access after a receipt is allocated. Omitting the
+block creates no policy; invoices then remain manual until the policy is saved
+from **Manage service**.
 
 Router configuration is optional at this stage. Supply both `nas_id` and
 `password` to create the PPPoE secret configuration immediately; omit them to
@@ -89,11 +94,19 @@ create the service only and configure the router later through
 [PPPoE provisioning](pppoe-provisioning.md). Hotspot onboarding never creates a
 PPPoE configuration and ignores the network fields.
 
+Set `connect_now` to `true` to queue the first router job in the same
+transaction; it requires the PPPoE login. Without automatic renewal the job is
+`ENABLE` and targets `PAID`. With automatic renewal the first invoice is already
+due, so the job starts in the depleted state (`RESTRICT`/`RESTRICTED` or
+`DISABLE`/`DISCONNECTED` for the `DISCONNECT` policy) instead of briefly granting
+unpaid access.
+
 The response returns `subscriber`, the new `service` (including `billing_account`),
-`network` when a PPPoE login was created, `invoice` when one was issued, and the
-saved `billing` settings. Audit entries for `CREATE_SUBSCRIBER`, `CREATE_SERVICE`,
-`CONFIGURE_PPPOE`, `SET_SERVICE_BILLING_POLICY` and `ISSUE_INVOICE` commit with
-the same transaction. Creating the subscriber does not contact the router:
+`network` when a PPPoE login was created, `invoice` when one was issued, the
+saved `billing` settings, and `job` when activation was queued. Audit entries for
+`CREATE_SUBSCRIBER`, `CREATE_SERVICE`, `CONFIGURE_PPPOE`,
+`SET_SERVICE_BILLING_POLICY`, `QUEUE_SERVICE_NETWORK` and `ISSUE_INVOICE` commit
+with the same transaction. Creating the subscriber does not contact the router:
 network changes are queued as service jobs and applied by the worker.
 
 ## Record a service

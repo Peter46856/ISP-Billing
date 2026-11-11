@@ -86,8 +86,9 @@ the profile rate and restricted access path before enabling automatic renewal.
 
 Create a subscriber and PPPOE service through the subscriber APIs first, or in
 one step with `POST /subscribers` and a `plan_id` (see subscribers.md). The
-one-step onboarding sets the PPPoE username to the permanent PayBill account and
-can create this configuration immediately when `nas_id` and `password` are given.
+one-step onboarding sets the PPPoE username to the permanent PayBill account,
+can create this configuration immediately when `nas_id` and `password` are given,
+and can queue the first activation with `connect_now`.
 
 To configure an existing draft service instead:
 `POST /services/{service-uuid}/network`
@@ -134,6 +135,11 @@ A request commits its job, pending service state and admin audit together, retur
 processes one due service-network job per pass alongside Hotspot jobs; no additional
 worker deployment is needed. Embedded mode or `npm run worker:reconcile` must run.
 Default polling cadence is RECONCILIATION_INTERVAL_MS (30 seconds).
+
+Each job also stores `target_mode` (`PAID`, `RESTRICTED`, `HOLD` or `DISCONNECTED`).
+`DISABLE` is shared by manual holds and billing disconnects, so the worker uses the
+stored target rather than inferring intent from the operation. Older pending jobs
+without a target fall back to the previous mapping (DISABLE to HOLD).
 
 Activation: DRAFT/SUSPENDED/ERROR -> PROVISIONING -> ACTIVE after successful router
 configuration. Suspension: ACTIVE/ERROR -> SUSPEND_PENDING -> SUSPENDED only after

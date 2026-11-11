@@ -14,6 +14,21 @@
     };
     const date = value => value ? String(value).slice(0, 10) : '-';
     function badge(value) { return el('span', String(value), 'badge' + (/FAILED|ERROR|REVIEW|REVERSED/.test(value) ? ' bad' : /PENDING|DRAFT|PARTIAL|SUSPENDED|UNPAID/.test(value) ? ' warn' : '')); }
+    function accessLabel(r) {
+        if (r.last_job_status === 'PENDING' || /PROVISIONING|SUSPEND_PENDING/.test(r.status || '')) return 'Change queued';
+        if (r.last_job_status === 'FAILED' || r.status === 'ERROR') return 'Router error';
+        if (r.admin_disabled) return 'Admin hold';
+        if (r.manual_hold) return 'Manual hold';
+        if (r.access_mode === 'PAID') return 'Paid';
+        if (r.access_mode === 'RESTRICTED') return 'Restricted';
+        if (r.access_mode === 'DISCONNECTED') return 'Disconnected (unpaid)';
+        if (r.status === 'SUSPENDED') return 'Disconnected';
+        return r.status === 'ACTIVE' ? 'Active' : 'Not connected';
+    }
+    function routerJob(r) {
+        if (!r.last_job_status) return 'None';
+        return (r.last_job_operation || 'JOB') + ' · ' + r.last_job_status + (r.last_job_error ? ' — ' + String(r.last_job_error).slice(0, 90) : '');
+    }
     function button(label, fn, secondary = false) { const b = el('button', label, secondary ? 'secondary' : ''); b.type = 'button'; b.addEventListener('click', fn); return b; }
     function notice(message, error = false) { $('notice').textContent = message; $('notice').className = error ? 'error' : ''; $('notice').hidden = !message; }
     function logout(message = '') {
@@ -121,7 +136,7 @@
             const active = planData.plans.filter(p => p.is_active);
             if (!active.length) return notice('Create an active service plan first.', true);
             const routers = routerData.routers;
-            modal('Add subscriber', 'Creates the customer, their service plan, permanent PayBill account, PPPoE login and first invoice in one step. The PayBill account is also the PPPoE username. Router changes are queued separately and are not applied by this form. Automatic renewal requires the restricted renewal profile on the router.', [
+            modal('Add subscriber', 'Creates the customer, their service plan, permanent PayBill account, PPPoE login and first invoice in one step. The PayBill account is also the PPPoE username. Router changes are queued separately and are not applied by this form. Automatic renewal requires the restricted renewal profile on the router. Choose whether an unpaid service is restricted to the renewal portal or fully disconnected.', [
                 field('external_reference', 'Customer reference', 'text', { maxLength: 100 }),
                 field('display_name', 'Full name', 'text', { maxLength: 200 }),
                 field('phone', 'Kenyan phone number', 'tel'),
@@ -134,6 +149,8 @@
                 field('profile_name', 'RouterOS PPP profile (optional)', 'text', { required: false, maxLength: 100, placeholder: 'Defaults to the plan name', when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('auth_mode', 'Authentication mode', 'select', { value: 'LOCAL', options: [['LOCAL', 'Router local PPP secret'], ['RADIUS', 'RADIUS bridge']], when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('billing_enabled', 'Automatic renewal', 'select', { value: 'false', options: [['false', 'Invoice only — enable after router review'], ['true', 'Enabled — restrict when unpaid, reconnect when paid']], when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('depletion_action', 'When unpaid', 'select', { value: 'RESTRICT', options: [['RESTRICT', 'Restrict to the renewal portal (recommended)'], ['DISCONNECT', 'Fully disconnect the PPPoE login']], when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('connect_now', 'Connect on create', 'select', { value: 'false', options: [['false', 'Leave disconnected until a worker runs'], ['true', 'Queue activation now (requires a router and password)']], when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('cycle_days', 'Billing period in days', 'number', { value: 30, min: 1, max: 366, step: 1, when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('tax_bps', 'Approved tax rate in basis points', 'number', { value: 0, min: 0, max: 10000, step: 1, when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('restricted_profile', 'Restricted renewal PPP profile', 'text', { value: 'billing-renewal', maxLength: 100, when: { field: 'access_type', equals: 'PPPOE' } }),
@@ -142,6 +159,7 @@
             ], d => {
                 const body = { ...d, email: d.email || null, plan_id: Number(d.plan_id) };
                 if (!d.service_reference) delete body.service_reference;
+                if (d.access_type === 'PPPOE' && d.connect_now === 'true' && !d.nas_id) throw new Error('Select a router and enter the PPPoE password before connecting on create.');
                 if (d.access_type === 'PPPOE' && d.nas_id) {
                     if (!d.password) throw new Error('Enter the subscriber PPPoE password.');
                     if (d.billing_enabled === 'true' && d.network_reviewed !== 'true') throw new Error('Confirm the restricted renewal profile and firewall are configured before enabling automatic renewal.');
@@ -150,20 +168,26 @@
                     body.billing_enabled = d.billing_enabled === 'true';
                     body.cycle_days = Number(d.cycle_days); body.tax_bps = Number(d.tax_bps);
                     body.restricted_profile = d.restricted_profile; body.restricted_rate = d.restricted_rate;
+                    body.depletion_action = d.depletion_action === 'DISCONNECT' ? 'DISCONNECT' : 'RESTRICT';
                     body.network_reviewed = d.network_reviewed === 'true';
+                    body.connect_now = d.connect_now === 'true';
                 } else {
                     delete body.nas_id; delete body.password; delete body.profile_name; delete body.auth_mode;
                     delete body.billing_enabled; delete body.cycle_days; delete body.tax_bps;
                     delete body.restricted_profile; delete body.restricted_rate; delete body.network_reviewed;
+                    delete body.depletion_action; delete body.connect_now;
                 }
                 return api('/subscribers', 'POST', body);
             }, 'Create subscriber', async result => {
                 if (result.service) {
                     await subscriberDetail(result.subscriber);
                     const account = 'PayBill account / PPPoE username: ' + result.service.billing_account + '.';
-                    return result.invoice
+                    const created = result.invoice
                         ? 'Subscriber created. ' + account + ' First invoice: ' + money(result.invoice.total_minor) + '.'
                         : 'Subscriber created. ' + account;
+                    return result.job
+                        ? created + ' Router job queued (' + result.job.operation + '); refresh the service to see the result.'
+                        : created;
                 }
                 return 'Subscriber created.';
             });
@@ -216,11 +240,13 @@
             const n=data.network,p=panel(service.service_reference,'Status: '+n.status+' · '+service.access_type,button('Refresh service',()=>serviceDetail(customer,service),true)),actions=el('div',undefined,'actions');
             p.append(el('p','Permanent billing account: '+service.billing_account));
             p.append(el('p','Plan: '+service.plan_name+' · Amount due: '+money(service.outstanding_minor)+' · Paid until: '+(service.covered_until?date(service.covered_until):'Not paid')));
+            const lastJob=(data.jobs||[])[0];
+            p.append(el('p','Live access: '+accessLabel({...n,last_job_status:lastJob?.status,last_job_operation:lastJob?.operation,last_job_error:lastJob?.last_error})+' · Last router job: '+routerJob({last_job_status:lastJob?.status,last_job_operation:lastJob?.operation,last_job_error:lastJob?.last_error})));
             if(service.access_type==='PPPOE'){
                 if(n.nas_id)actions.append(button('Renewal & expiry settings',()=>{
                     const b=billing.policy||{};
-                    modal('Automatic PPPoE billing','Creates prepaid invoices in calendar-day periods. After the paid period ends, a worker switches to your restricted renewal profile. First configure address-list=billing-renewal and its firewall to permit only DNS and this billing portal. Saving is not a network test.',[
-                        field('enabled','Automatic billing','select',{value:String(b.enabled??false),options:[['false','Disabled'],['true','Enabled']]}),field('cycle_days','Days per billing period','number',{value:b.cycle_days||30,min:1,max:366,step:1}),field('tax_bps','Approved tax rate in basis points','number',{value:b.tax_bps??0,min:0,max:10000,step:1}),field('restricted_profile','Restricted RouterOS PPP profile','text',{value:b.restricted_profile||''}),field('restricted_rate','Restricted upload / download rate','text',{value:b.restricted_rate||'128k/128k',pattern:'[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?'}),field('network_reviewed','I configured and reviewed the restricted pool/firewall','select',{options:[['false','Select after reviewing the router configuration'],['true','Reviewed: only renewal access is permitted']]}),reason()
+                    modal('Automatic PPPoE billing','Creates prepaid invoices in calendar-day periods. After the paid period ends, a worker either restricts the login to your renewal profile or disables it completely. Restriction requires address-list=billing-renewal and firewall rules that permit only DNS and this billing portal. A full disconnect removes access to the renewal portal as well. Saving is not a network test.',[
+                        field('enabled','Automatic billing','select',{value:String(b.enabled??false),options:[['false','Disabled'],['true','Enabled']]}),field('cycle_days','Days per billing period','number',{value:b.cycle_days||30,min:1,max:366,step:1}),field('tax_bps','Approved tax rate in basis points','number',{value:b.tax_bps??0,min:0,max:10000,step:1}),field('restricted_profile','Restricted RouterOS PPP profile','text',{value:b.restricted_profile||''}),field('restricted_rate','Restricted upload / download rate','text',{value:b.restricted_rate||'128k/128k',pattern:'[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?'}),field('depletion_action','When the paid period ends','select',{value:b.depletion_action||'RESTRICT',options:[['RESTRICT','Restrict to the renewal portal (recommended)'],['DISCONNECT','Fully disconnect the PPPoE login']]}),field('network_reviewed','I configured and reviewed the restricted pool/firewall','select',{options:[['false','Select after reviewing the router configuration'],['true','Reviewed: only renewal access is permitted']]}),reason()
                     ],d=>api('/services/'+service.id+'/billing-policy','PUT',{...d,enabled:d.enabled==='true',cycle_days:Number(d.cycle_days),tax_bps:Number(d.tax_bps),network_reviewed:d.network_reviewed==='true'}),'Save billing policy',()=>serviceDetail(customer,service));
                 },true));
                 if(!n.nas_id&&n.status==='DRAFT')actions.append(button('Configure PPPoE',()=>{
@@ -250,8 +276,8 @@
                 if (!active.length) return notice('Create an active service plan first.', true);
                 modal('Add service', 'New services begin as drafts. Network activation is a separate operation.', [field('service_reference', 'Service reference'), field('access_type', 'Access type', 'select', { options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }), field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name]) })], d => api('/subscribers/' + row.id + '/services', 'POST', { ...d, plan_id: Number(d.plan_id) }));
             }));
-            container.append(el('p','PayBill accounts are permanent. For PPPoE services the account number is also the PPPoE username. Amount due is the sum of outstanding invoices; paid until is the end of the latest fully paid period.', 'muted'));
-            container.append(table([['Service', r => r.service_reference], ['Plan', r => r.plan_name + ' · ' + money(Math.round(Number(r.price_kes) * 100))], ['Access', r => r.access_type], ['PPPoE user', r => r.pppoe_username || '—'], ['Status', r => badge(r.status)], ['Amount due', r => money(r.outstanding_minor)], ['Paid until', r => r.covered_until ? date(r.covered_until) : 'Not paid'], ['Automatic renewal', r => r.auto_billing ? 'Enabled' : 'Off'], ['PayBill account', r => r.billing_account], ['Manage', r => button('Manage service',()=>serviceDetail(row,r),true)]], data.services, 'No services yet. Add a service to begin billing.'));
+            container.append(el('p','PayBill accounts are permanent. For PPPoE services the account number is also the PPPoE username. Amount due is the sum of outstanding invoices; paid until is the end of the latest fully paid period. Live access reflects the last router outcome, not just the intended state.', 'muted'));
+            container.append(table([['Service', r => r.service_reference], ['Plan', r => r.plan_name + ' · ' + money(Math.round(Number(r.price_kes) * 100))], ['Access', r => r.access_type], ['PPPoE user', r => r.pppoe_username || '—'], ['Status', r => badge(r.status)], ['Live access', r => accessLabel(r)], ['Last router job', r => routerJob(r)], ['Amount due', r => money(r.outstanding_minor)], ['Paid until', r => r.covered_until ? date(r.covered_until) : 'Not paid'], ['Automatic renewal', r => r.auto_billing ? 'Enabled' : 'Off'], ['PayBill account', r => r.billing_account], ['Manage', r => button('Manage service',()=>serviceDetail(row,r),true)]], data.services, 'No services yet. Add a service to begin billing.'));
             $('content').replaceChildren(button('Back to subscribers', () => load(), true), container);
         } catch (err) { notice(err.message, true); }
     }
@@ -296,7 +322,7 @@
                 }, true), button('Associate transaction', () => {
                     modal('Associate confirmed transaction', 'Only SUCCESS transactions without Hotspot vouchers qualify. Verify subscriber ownership independently of the payer phone.', [field('transaction_id', 'Transaction ID'), field('external_reference', 'Exact checkout reference'), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'TRANSACTION' }));
                 }, true));
-                details.append(el('h3', 'Services'), table([['Service', r => r.service_reference], ['Plan', r => r.plan_name + ' · ' + money(Math.round(Number(r.price_kes) * 100))], ['Access', r => r.access_type], ['PayBill account', r => r.billing_account], ['Amount due', r => money(r.outstanding_minor)], ['Paid until', r => r.covered_until ? date(r.covered_until) : 'Not paid'], ['Automatic renewal', r => r.auto_billing ? 'Enabled' : 'Off']], customer.services, 'No services yet. Add a service for this subscriber.'));
+                details.append(el('h3', 'Services'), table([['Service', r => r.service_reference], ['Plan', r => r.plan_name + ' · ' + money(Math.round(Number(r.price_kes) * 100))], ['Access', r => r.access_type], ['PayBill account', r => r.billing_account], ['Live access', r => accessLabel(r)], ['Last router job', r => routerJob(r)], ['Amount due', r => money(r.outstanding_minor)], ['Paid until', r => r.covered_until ? date(r.covered_until) : 'Not paid'], ['Automatic renewal', r => r.auto_billing ? 'Enabled' : 'Off']], customer.services, 'No services yet. Add a service for this subscriber.'));
                 details.append(actions, el('h3', 'Invoices (latest 200)'));
                 details.append(table([['Invoice', r => '#' + r.invoice_number], ['Period', r => date(r.period_start) + ' to ' + date(r.period_end)], ['Due', r => date(r.due_date)], ['Total', r => money(r.total_minor)], ['Outstanding', r => money(r.outstanding_minor)], ['Status', r => badge(r.payment_status)], ['Action', r => {
                     const group = el('div'); const pay = button('Allocate payment', () => {

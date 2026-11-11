@@ -7,7 +7,7 @@ In multi-ISP mode, each admin chooses a username/password using a one-time invit
 ## Included workflows
 
 - Overview shows loaded subscriber counts, active plans and payment exceptions. Bounded results are labelled; these are not global revenue or availability metrics.
-- Subscribers: page through contacts and onboard a customer in one form that creates the subscriber, an active-plan service, the permanent PayBill account, the first invoice and an optional PPPoE login with automatic renewal. The plan price pre-fills the amount owed; the PayBill account is the PPPoE username. Router and password fields are optional; leave the router blank to configure it later. Existing contacts can still be opened to add another draft service and manage it.
+- Subscribers: page through contacts and onboard a customer in one form that creates the subscriber, an active-plan service, the permanent PayBill account, the first invoice and an optional PPPoE login with automatic renewal. The plan price pre-fills the amount owed; the PayBill account is the PPPoE username. Choose whether unpaid access is restricted to the renewal portal or fully disconnected, and optionally queue activation in the same step. Router and password fields are optional; leave the router blank to configure it later. Existing contacts can still be opened to add another draft service and manage it.
 - Subscriber detail shows plan, amount due, paid-until date, automatic-renewal state, PPPoE username and PayBill account. Manage service provides Connect now / Disconnect now, PPPoE configuration, renewal and expiry settings, and administrative holds.
 - Service plans: list and create active plans with price, upload/download rate and duration.
 - Invoices & receipts: select a subscriber to see their services, plans, PayBill accounts, amount due and paid-until dates; issue an immutable invoice pre-filled at the plan price, record confirmed cash, associate an eligible successful unvouchered transaction, allocate partial/full payment, and inspect allocation history and balances.
@@ -19,7 +19,7 @@ In multi-ISP mode, each admin chooses a username/password using a one-time invit
 
 The billing selector loads up to 200 subscribers; invoice, receipt and allocation lists show the latest 200 records. Subscriber/payment directory pages load 50 at a time. Larger billing directories, search and expanded history navigation are subsequent improvements. Exception resolution, plan editing, reversal operations and granular staff permissions are not exposed by this portal.
 
-Creating a subscriber with a plan produces a service and permanent PayBill account but does not contact the router. Leave the optional router and password fields blank to configure the PPPoE login later from **Manage service**. Router changes are applied by the worker, not by the form.
+Creating a subscriber with a plan produces a service and permanent PayBill account. Leave the optional router and password fields blank to configure the PPPoE login later from **Manage service**. Selecting **Connect on create** queues the first router job; it is still applied by the worker, not by the form. With automatic renewal on, that first job starts in the depleted state because the first invoice is unpaid. The subscriber and service pages show the last applied access state, including "Disconnected (unpaid)", so queued and completed changes are not confused.
 
 ## Financial actions
 

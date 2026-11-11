@@ -1,6 +1,8 @@
 'use strict';
 jest.mock('../db', () => ({ query: jest.fn(), withTransaction: jest.fn() }));
+jest.mock('../services/accessReaction', () => ({ reactToServicePayment: jest.fn() }));
 const { withTransaction } = require('../db');
+const { reactToServicePayment } = require('../services/accessReaction');
 const { recordReceipt, allocatePayment } = require('../services/paymentAllocation');
 const id = '12345678-1234-4234-8234-123456789012';
 const other = '12345678-1234-4234-8234-123456789013';
@@ -15,7 +17,7 @@ test.each([{ amount_minor: 500 }, { amount_minor: '0' }, { amount_minor: '-1' },
 function setup(unallocated = '1000', outstanding = '1000', subscriber = id) {
     client.query.mockResolvedValueOnce({}).mockResolvedValueOnce({ rowCount: 0 })
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ subscriber_id: id }] })
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ subscriber_id: subscriber }] })
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ subscriber_id: subscriber, service_id: 'svc' }] })
         .mockResolvedValueOnce({ rows: [{ unallocated_minor: unallocated, outstanding_minor: outstanding }] });
 }
 test('partial allocation locks receipt then invoice, checks current balances and audits', async () => {
@@ -24,6 +26,12 @@ test('partial allocation locks receipt then invoice, checks current balances and
     expect(client.query.mock.calls[2][0]).toContain('billing_receipts');
     expect(client.query.mock.calls[3][0]).toContain('billing_invoices');
     expect(client.query.mock.calls[6][1][1]).toBe('ALLOCATE_INVOICE_PAYMENT');
+    expect(reactToServicePayment).toHaveBeenCalledWith('svc');
+});
+test('a replayed allocation does not queue another access change', async () => {
+    client.query.mockResolvedValueOnce({}).mockResolvedValueOnce({ rowCount: 1, rows: [{ ...allocation, id }] });
+    expect((await allocatePayment(allocation, 'operator', '127.0.0.1')).replayed).toBe(true);
+    expect(reactToServicePayment).not.toHaveBeenCalled();
 });
 test.each([['499', '1000'], ['1000', '499']])('rejects allocation above available funds or invoice balance', async (unallocated, outstanding) => {
     setup(unallocated, outstanding);

@@ -360,6 +360,10 @@ CREATE TABLE IF NOT EXISTS service_network_jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     service_id UUID NOT NULL REFERENCES subscriber_services(id),
     operation VARCHAR(20) NOT NULL CHECK (operation IN ('ENABLE', 'DISABLE')),
+    -- The access state the job is moving towards. DISABLE is shared by manual
+    -- holds and billing disconnects, so intent cannot be inferred from the
+    -- operation alone.
+    target_mode VARCHAR(12) CHECK (target_mode IS NULL OR target_mode IN ('PAID', 'RESTRICTED', 'HOLD', 'DISCONNECTED')),
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SUCCESS', 'FAILED')),
     attempts INTEGER NOT NULL DEFAULT 0,
     last_error TEXT,
@@ -560,8 +564,9 @@ CREATE TABLE IF NOT EXISTS service_billing_policies (
  tax_bps INTEGER NOT NULL CHECK(tax_bps BETWEEN 0 AND 10000),
  restricted_profile VARCHAR(100) NOT NULL CHECK(length(trim(restricted_profile))>0),
  restricted_rate VARCHAR(50) NOT NULL CHECK(restricted_rate ~ '^[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?$'),
+ depletion_action VARCHAR(10) NOT NULL DEFAULT 'RESTRICT' CHECK(depletion_action IN ('RESTRICT','DISCONNECT')),
  manual_hold BOOLEAN NOT NULL DEFAULT FALSE,
- applied_mode VARCHAR(12) NOT NULL DEFAULT 'UNKNOWN' CHECK(applied_mode IN ('UNKNOWN','PAID','RESTRICTED','HOLD')),
+ applied_mode VARCHAR(12) NOT NULL DEFAULT 'UNKNOWN' CHECK(applied_mode IN ('UNKNOWN','PAID','RESTRICTED','HOLD','DISCONNECTED')),
  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE service_network_jobs DROP CONSTRAINT IF EXISTS service_network_jobs_operation_check;
@@ -591,6 +596,22 @@ ALTER TABLE transactions ADD COLUMN IF NOT EXISTS billing_invoice_id UUID REFERE
 ALTER TABLE billing_receipts ADD COLUMN IF NOT EXISTS target_invoice_id UUID REFERENCES billing_invoices(id);
 
 ALTER TABLE service_billing_policies ADD COLUMN IF NOT EXISTS admin_disabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Depletion policy: restrict to the renewal profile (default) or fully disable
+-- the PPPoE secret. A full disconnect removes access to the renewal portal, so
+-- it is opt-in per service.
+ALTER TABLE service_billing_policies ADD COLUMN IF NOT EXISTS depletion_action VARCHAR(10) NOT NULL DEFAULT 'RESTRICT';
+ALTER TABLE service_billing_policies DROP CONSTRAINT IF EXISTS service_billing_policies_depletion_action_check;
+ALTER TABLE service_billing_policies ADD CONSTRAINT service_billing_policies_depletion_action_check CHECK(depletion_action IN ('RESTRICT','DISCONNECT'));
+ALTER TABLE service_billing_policies DROP CONSTRAINT IF EXISTS service_billing_policies_applied_mode_check;
+ALTER TABLE service_billing_policies ADD CONSTRAINT service_billing_policies_applied_mode_check CHECK(applied_mode IN ('UNKNOWN','PAID','RESTRICTED','HOLD','DISCONNECTED'));
+
+-- Persist the intended access state because DISABLE serves both holds and
+-- billing disconnects. Existing pending jobs keep NULL and the worker falls
+-- back to the operation mapping.
+ALTER TABLE service_network_jobs ADD COLUMN IF NOT EXISTS target_mode VARCHAR(12);
+ALTER TABLE service_network_jobs DROP CONSTRAINT IF EXISTS service_network_jobs_target_mode_check;
+ALTER TABLE service_network_jobs ADD CONSTRAINT service_network_jobs_target_mode_check CHECK(target_mode IS NULL OR target_mode IN ('PAID','RESTRICTED','HOLD','DISCONNECTED'));
 
 CREATE TABLE IF NOT EXISTS billing_dunning_notices (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
