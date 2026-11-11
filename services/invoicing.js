@@ -15,7 +15,7 @@ function normalize(body) {
         !date(period_start) || !date(period_end) || period_end <= period_start || !date(due_date) ||
         typeof subtotal_minor !== 'string' || !/^[1-9][0-9]{0,11}$/.test(subtotal_minor) ||
         !Number.isInteger(tax_bps) || tax_bps < 0 || tax_bps > 10000) {
-        throw problem('Provide valid service_id, request_key, description, dates, subtotal_minor string and explicit tax_bps (0â€“10000).', 400);
+        throw problem('Provide valid service_id, request_key, description, dates, subtotal_minor string and explicit tax_bps (0-10000).', 400);
     }
     return { service_id: service_id.toLowerCase(), request_key, description: description.trim(), period_start, period_end, due_date, subtotal_minor, tax_bps };
 }

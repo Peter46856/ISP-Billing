@@ -125,10 +125,12 @@ the password. The application does not send customer onboarding messages yet.
 {"action":"ACTIVATE","reason":"Manual activation approved after customer onboarding"}
 ```
 
-Actions are ACTIVATE or SUSPEND, with a 10�1000 character reason. Activation is
+Actions are ACTIVATE or SUSPEND, with a 10–1000 character reason. Activation is
 accepted from DRAFT, SUSPENDED or ERROR; suspension from ACTIVE or ERROR. This is
-manual operator authorization, not automated payment entitlement or recurring billing.
-The API does not infer a paid PPPoE subscription from a Hotspot voucher.
+manual operator authorization. A service can additionally opt into automatic
+renewal and depletion control with a billing policy; without a policy, only this
+manual action changes PPPoE access. The API does not infer a paid PPPoE subscription
+from a Hotspot voucher.
 
 A request commits its job, pending service state and admin audit together, returning
 202. Duplicate in-flight requests return 409. The existing reconciliation worker now

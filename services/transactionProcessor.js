@@ -9,6 +9,7 @@ const { withTransaction, query } = require('../db');
 const { generateUniqueVoucherCredentials } = require('./voucherGenerator');
 const { encryptSecret } = require('../utils/crypto');
 const config = require('../config/env');
+const logger = require('../utils/logger');
 
 const AMOUNT_TOLERANCE_KES = 0.5;
 
@@ -56,13 +57,11 @@ async function enqueueProvisioningRetry(hotspotUserId, errorMessage) {
              VALUES ($1, 'CREATE_OR_UPDATE', 'PENDING', $2, $3, NOW() + interval '30 seconds')`,
             [hotspotUserId, config.workers.reconciliationMaxAttempts, errorMessage]
         );
-        console.log(`[TX PROCESSOR] Enqueued provisioning retry for hotspot_user_id=${hotspotUserId}.`);
+        logger.info({ hotspotUserId }, '[TX PROCESSOR] Enqueued provisioning retry');
     } catch (queueErr) {
         // This is the last line of defense — if even enqueueing fails,
         // log with maximum visibility since nothing else will catch it.
-        console.error(
-            `[TX PROCESSOR][CRITICAL] Failed to enqueue provisioning retry for hotspot_user_id=${hotspotUserId}: ${queueErr.message}`
-        );
+        logger.fatal({ hotspotUserId, err: queueErr }, '[TX PROCESSOR] Failed to enqueue provisioning retry');
     }
 }
 
@@ -81,9 +80,9 @@ async function finalizeTransaction(normalized) {
         );
 
         if (failResult.rowCount === 0) {
-            console.warn(`[TX PROCESSOR] Failure callback received for unknown reference_id=${referenceId}.`);
+            logger.warn({ referenceId }, '[TX PROCESSOR] Failure callback received for unknown reference');
         } else {
-            console.log(`[TX PROCESSOR] Transaction ${failResult.rows[0].id} marked FAILED. Reason: ${resultDescription}`);
+            logger.info({ transactionId: failResult.rows[0].id, reason: resultDescription }, '[TX PROCESSOR] Transaction marked FAILED');
         }
 
         return { status: failResult.rowCount ? 'FAILED' : 'IGNORED', transactionId: failResult.rows[0]?.id ?? null, username: null };
@@ -105,7 +104,7 @@ async function finalizeTransaction(normalized) {
             const transactionRow = txResult.rows[0];
 
             if (transactionRow.status === 'SUCCESS') {
-                console.warn(`[TX PROCESSOR] Duplicate success callback for transaction ${transactionRow.id}. Ignoring.`);
+                logger.warn({ transactionId: transactionRow.id }, '[TX PROCESSOR] Duplicate success callback ignored');
                 const existingUser = await client.query(
                     'SELECT username FROM hotspot_users WHERE transaction_id = $1 LIMIT 1',
                     [transactionRow.id]
@@ -189,7 +188,7 @@ async function finalizeTransaction(normalized) {
             };
         });
     } catch (err) {
-        console.error(`[TX PROCESSOR] DB transaction failed for reference_id=${referenceId}:`, err.message);
+        logger.error({ referenceId, err }, '[TX PROCESSOR] Database transaction failed');
         throw err;
     }
 

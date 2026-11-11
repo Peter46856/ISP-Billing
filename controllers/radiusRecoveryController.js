@@ -10,7 +10,7 @@ async function audit(client, req, action, resource, id, details) {
 }
 async function setPolicy(req, res) {
     const { max_sessions, reason } = req.body || {};
-    if (!uuid.test(req.params.id) || !Number.isInteger(max_sessions) || max_sessions < 1 || max_sessions > 16 || !reasonValid(reason)) return res.status(400).json({ error: 'Service ID, max_sessions 1–16 and reason (10–1000 characters) required.' });
+    if (!uuid.test(req.params.id) || !Number.isInteger(max_sessions) || max_sessions < 1 || max_sessions > 16 || !reasonValid(reason)) return res.status(400).json({ error: 'Service ID, max_sessions 1-16 and reason (10-1000 characters) required.' });
     try {
         await withTransaction(async client => {
             const service = await client.query(`SELECT c.service_id, c.max_sessions FROM service_network_configs c JOIN subscriber_services s ON s.id = c.service_id
@@ -24,7 +24,7 @@ async function setPolicy(req, res) {
 }
 async function closeStaleSession(req, res) {
     const { reason, confirmed_disconnected } = req.body || {};
-    if (!uuid.test(req.params.id) || !reasonValid(reason) || confirmed_disconnected !== true) return res.status(400).json({ error: 'Session ID, confirmed_disconnected=true and reason (10–1000 characters) required.' });
+    if (!uuid.test(req.params.id) || !reasonValid(reason) || confirmed_disconnected !== true) return res.status(400).json({ error: 'Session ID, confirmed_disconnected=true and reason (10-1000 characters) required.' });
     try {
         await withTransaction(async client => {
             const identity = await client.query('SELECT service_id FROM radius_sessions WHERE id = $1', [req.params.id]);

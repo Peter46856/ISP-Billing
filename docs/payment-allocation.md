@@ -53,7 +53,7 @@ Both history lists support `limit=50&offset=0`, maximum limit 200. Unknown paren
 
 Database triggers reject updates/deletes of receipts and allocations. Allocation creation must use the application transaction and locking protocol; direct database writers can bypass business checks and must not insert ledger rows. There is no edit, refund, reversal, unallocation or receipt reassignment endpoint. Errors in recorded cash/ownership and subsequent chargebacks require investigation; do not delete or alter ledger entries. A future explicit compensating-entry workflow is needed before those cases can be automated.
 
-This release does not automatically activate/suspend service, send messages, run dunning, schedule invoices, or initiate gateway collections. Dunning should consume these balances only after the reversal and service-entitlement policies are established.
+This layer only records money. Subscriber-initiated STK and PayBill payments can additionally settle invoices and drive access automatically through an enabled service billing policy; see [subscriber renewal](subscriber-renewal.md). Recording a receipt or allocation on its own does not initiate a gateway collection.
 
 ## Validation
 

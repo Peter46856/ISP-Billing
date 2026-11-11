@@ -14,6 +14,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 const { gateway } = require('./tenantGateways');
 const { query } = require('../db');
+const logger = require('../utils/logger');
 
 /**
  * Initiates a charge request against the aggregator and inserts the
@@ -72,13 +73,15 @@ async function initiateAggregatorCharge({ planId, amount, phone, serviceId, invo
         );
 
         const aggregatorError = err.response?.data;
-        console.error('[AGGREGATOR] Charge initiation failed:', aggregatorError || err.message);
+        // The payer phone is personal data; log the reference only so support
+        // can trace the attempt without copying a phone number into the log store.
+        logger.warn({ reference, status: err.response?.status || null }, '[AGGREGATOR] Charge initiation failed');
         throw new Error(
             aggregatorError?.message || 'Failed to reach the payment provider. Please try again shortly.'
         );
     }
 
-    console.log(`[AGGREGATOR] Charge initiated. reference=${reference}, phone=${phone}, amount=${amount}`);
+    logger.info({ reference, amount }, '[AGGREGATOR] Charge initiated');
 
     return { reference };
 }

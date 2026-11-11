@@ -318,8 +318,9 @@ accounting-event tests; real MikroTik reboot behavior remains unverified.
 
 Admin APIs now issue immutable KES service invoices with exact minor-unit arithmetic,
 explicit tax basis points, idempotent requests, overlapping-period protection and
-atomic auditing. See [invoice operations](docs/invoicing.md). Payment allocation,
-recurring scheduling and dunning remain subsequent work.
+atomic auditing. See [invoice operations](docs/invoicing.md). Recurring issuance and
+dunning notices are driven by the service billing pass described in
+[subscriber renewal](docs/subscriber-renewal.md).
 
 
 ## Invoice payment allocation
@@ -328,8 +329,9 @@ Audited cash receipts and eligible unvouchered SUCCESS transaction associations 
 fund immutable invoice allocations. Partial/paid balances are computed from the
 ledger, with concurrent receipt and invoice limits and idempotent retries.
 Existing voucher-backed payments cannot be allocated again. See
-[payment allocation operations](docs/payment-allocation.md). Automated collection,
-reversals and dunning remain subsequent work.
+[payment allocation operations](docs/payment-allocation.md). Automatic collection
+through subscriber-initiated STK and PayBill is available; ledger reversals remain
+subsequent work.
 
 
 ## Administrator portal

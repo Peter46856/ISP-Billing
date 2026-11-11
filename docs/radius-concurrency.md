@@ -59,7 +59,7 @@ Admin `PUT /api/admin/services/{service-uuid}/radius-policy`:
 {"max_sessions":2,"reason":"Approved concurrent access for two customer devices"}
 ```
 
-Accepts integer limits 1–16 for RADIUS-mode services. The prior/new limit, operator
+Accepts integer limits 1â€“16 for RADIUS-mode services. The prior/new limit, operator
 and reason are audited in the same transaction. Lowering the limit does not
 terminate existing sessions; subsequent admissions wait until capacity is available.
 

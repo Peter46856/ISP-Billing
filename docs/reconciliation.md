@@ -18,7 +18,7 @@ Only REVIEW events may be resolved. RETRY resets the retry budget and queues the
 original immutable payload. It does not reopen terminal transactions or force a
 successful payment. A later worker error may return the event to REVIEW.
 DISMISS closes the event as DISMISSED, without claiming it was processed or changing
-payment/service state. Reasons must contain 10–1000 characters. The audit record
+payment/service state. Reasons must contain 10â€“1000 characters. The audit record
 captures operator, IP, reason, previous status, attempts and error. Disposition and
 audit insert are one transaction: audit failure prevents disposition. Row locking
 prevents stale reviewers from resolving an already queued or dismissed event.
@@ -49,7 +49,7 @@ means the gross customer payment before gateway fees, not the net payout. Exclud
 fees, payouts and reversals; this interface does not model those accounting entries.
 Provider may be MPESA_DARAJA or AIRTEL_MONEY. Currency must be KES, amount must be a
 positive decimal STRING with at most two decimals, and receipts must be unique
-within the batch. Checkout reference is optional; 1–500 entries are accepted,
+within the batch. Checkout reference is optional; 1â€“500 entries are accepted,
 subject to the existing 256 KB request-body limit.
 
 The response supplies an import UUID and outcome counts. Repeating the same source

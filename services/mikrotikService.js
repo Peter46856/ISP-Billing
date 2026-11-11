@@ -6,6 +6,7 @@
  */
 
 const { getMikrotikClient } = require('./mikrotikClient');
+const logger = require('../utils/logger');
 
 class MikrotikApiError extends Error {
     constructor(message, { statusCode = null, routerBody = null, cause = null } = {}) {
@@ -98,7 +99,7 @@ async function createOrUpdateMikrotikUser(username, password, profileName, sessi
     if(!/^\d+$/.test(dataLimit)||BigInt(dataLimit)>9223372036854775807n)throw new MikrotikApiError('Invalid Hotspot byte limit.');
     const comment = transactionReference ? `TXN:${transactionReference}` : 'Auto-provisioned voucher';
 
-    console.log(`[MIKROTIK] Provisioning -> username=${username}, profile=${profileName}, limit-uptime=${limitUptime}`);
+    logger.info({ username, profile: profileName, limitUptime }, '[MIKROTIK] Provisioning hotspot user');
 
     const existingUser = await findHotspotUserByUsername(username);
 
@@ -106,12 +107,12 @@ async function createOrUpdateMikrotikUser(username, password, profileName, sessi
         const updated = await updateHotspotUser(existingUser['.id'], {
             password, profile: profileName, 'limit-uptime': limitUptime, 'limit-bytes-total': dataLimit, comment,
         });
-        console.log(`[MIKROTIK] Updated existing hotspot user "${username}" (id=${existingUser['.id']}).`);
+        logger.info({ username, routerId: existingUser['.id'] }, '[MIKROTIK] Updated existing hotspot user');
         return { success: true, action: 'updated', routerId: updated['.id'] || existingUser['.id'] };
     }
 
     const created = await createHotspotUser(username, password, profileName, limitUptime, comment, dataLimit);
-    console.log(`[MIKROTIK] Created new hotspot user "${username}" (id=${created['.id']}).`);
+    logger.info({ username, routerId: created['.id'] }, '[MIKROTIK] Created new hotspot user');
     return { success: true, action: 'created', routerId: created['.id'] };
 }
 
@@ -121,14 +122,14 @@ async function createOrUpdateMikrotikUser(username, password, profileName, sessi
 async function removeHotspotUser(username) {
     const existingUser = await findHotspotUserByUsername(username);
     if (!existingUser) {
-        console.warn(`[MIKROTIK] Attempted to remove non-existent hotspot user "${username}".`);
+        logger.warn({ username }, '[MIKROTIK] Attempted to remove non-existent hotspot user');
         return { success: true, removed: false };
     }
 
     const client = await getMikrotikClient();
     const encodedId = encodeURIComponent(existingUser['.id']);
     await executeRequest(() => client.delete(`/ip/hotspot/user/${encodedId}`), `removing hotspot user "${username}"`);
-    console.log(`[MIKROTIK] Removed hotspot user "${username}" (id=${existingUser['.id']}).`);
+    logger.info({ username, routerId: existingUser['.id'] }, '[MIKROTIK] Removed hotspot user');
     return { success: true, removed: true };
 }
 
@@ -158,7 +159,7 @@ async function disconnectActiveSession(username) {
         );
     }
 
-    console.log(`[MIKROTIK] Disconnected ${data.length} active session(s) for "${username}".`);
+    logger.info({ username, count: data.length }, '[MIKROTIK] Disconnected active sessions');
     return { success: true, disconnected: true, count: data.length };
 }
 

@@ -11,7 +11,7 @@ function fail(res, err) {
 async function resolvePaymentEvent(req, res) {
     const { action, reason } = req.body || {};
     if (!uuid.test(req.params.id) || !['RETRY', 'DISMISS'].includes(action) || typeof reason !== 'string' || reason.trim().length < 10 || reason.length > 1000) {
-        return res.status(400).json({ error: 'Provide a valid event ID, RETRY or DISMISS action, and a reason of 10–1000 characters.' });
+        return res.status(400).json({ error: 'Provide a valid event ID, RETRY or DISMISS action, and a reason of 10-1000 characters.' });
     }
     try {
         const event = await withTransaction(async client => {

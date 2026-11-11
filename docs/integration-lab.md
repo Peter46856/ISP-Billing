@@ -1,4 +1,4 @@
-# Integration lab results — 2 November 2026
+# Integration lab results â€“ 2 November 2026
 
 The isolated Ubuntu WSL lab completed successfully with PostgreSQL 18.6,
 FreeRADIUS 3.2.8 (including the separately packaged REST module) and Node.js 22.22.1.
@@ -114,4 +114,4 @@ Still unverified: RouterOS profile behavior, real PPPoE dialing, session disconn
 NAS shared-secret/source behavior on a router, actual router reboot behavior, real router concurrent-session behavior,
 FreeRADIUS durable outage spooling, and live M-Pesa reconciliation. There is no spare
 router/CHR available according to the user. Do not treat this lab as production signoff
-for those behaviors. PostgreSQL versions 13–17 were not exercised in this run.
+for those behaviors. PostgreSQL versions 13â€“17 were not exercised in this run.
