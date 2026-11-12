@@ -23,7 +23,7 @@ Periods use ISO calendar dates, start inclusive and end exclusive. Overlapping p
 
 The request key is globally unique. Retry the exact same request after a timeout: the response is 200 with `replayed: true` and the original invoice. Initial issuance returns 201. Reusing the key for changed normalized details returns 409. Concurrent retries serialize in PostgreSQL. Failed transactions do not reserve the key. Invoice numbers come from a database identity sequence, may contain gaps, and must be treated as strings by clients.
 
-Invoice and audit writes commit together. Database triggers reject updates and deletes of issued records. Invoice amounts and periods are snapshots; later plan changes do not alter them. There is no edit, delete or void endpoint. An operator should verify details before issuing.
+Invoice and audit writes commit together. Database triggers reject updates and deletes of issued records. Invoice amounts and periods are snapshots; later plan changes do not alter them. There is no edit, delete or void endpoint. An operator should verify details before issuing. A wrong allocation against an invoice is corrected by an audited compensating reversal rather than by editing the invoice; see [payment allocation](payment-allocation.md).
 
 - `GET /api/admin/invoices/{invoice-uuid}` returns one invoice, or 404.
 - `GET /api/admin/subscribers/{subscriber-uuid}/invoices?limit=50&offset=0` lists invoices, newest first (maximum limit 200). An unknown subscriber returns an empty list.

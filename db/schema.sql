@@ -514,21 +514,70 @@ FOR EACH ROW EXECUTE FUNCTION protect_issued_invoice();
 DROP TRIGGER IF EXISTS trg_protect_billing_allocation ON billing_allocations;
 CREATE TRIGGER trg_protect_billing_allocation BEFORE UPDATE OR DELETE ON billing_allocations
 FOR EACH ROW EXECUTE FUNCTION protect_issued_invoice();
+
+-- Compensating entries. A reversal never edits or deletes the original receipt
+-- or allocation: it appends an immutable opposite entry that the balance views
+-- subtract, so the audit trail keeps both the mistake and its correction.
+CREATE TABLE IF NOT EXISTS billing_reversals (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ kind VARCHAR(10) NOT NULL CHECK (kind IN ('ALLOCATION','RECEIPT')),
+ allocation_id UUID REFERENCES billing_allocations(id),
+ receipt_id UUID NOT NULL REFERENCES billing_receipts(id),
+ invoice_id UUID REFERENCES billing_invoices(id),
+ request_key VARCHAR(100) NOT NULL UNIQUE,
+ amount_minor BIGINT NOT NULL CHECK (amount_minor > 0 AND amount_minor <= 999999999999),
+ reason VARCHAR(1000) NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ CHECK ((kind = 'ALLOCATION') = (allocation_id IS NOT NULL)),
+ CHECK ((kind = 'ALLOCATION') = (invoice_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_billing_reversals_receipt ON billing_reversals(receipt_id);
+CREATE INDEX IF NOT EXISTS idx_billing_reversals_invoice ON billing_reversals(invoice_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_billing_reversals_allocation ON billing_reversals(allocation_id) WHERE allocation_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_billing_reversals_receipt_once ON billing_reversals(receipt_id) WHERE kind = 'RECEIPT';
+DROP TRIGGER IF EXISTS trg_protect_billing_reversal ON billing_reversals;
+CREATE TRIGGER trg_protect_billing_reversal BEFORE UPDATE OR DELETE ON billing_reversals
+FOR EACH ROW EXECUTE FUNCTION protect_issued_invoice();
+
+-- Reversing an allocation frees receipt funds. Automatic allocation must not
+-- immediately spend that money again on the same invoice, so the receipt is
+-- paused for the automatic pass until an operator allocates it manually.
+CREATE TABLE IF NOT EXISTS billing_receipt_auto_holds (
+ receipt_id UUID PRIMARY KEY REFERENCES billing_receipts(id),
+ reason VARCHAR(1000) NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE OR REPLACE VIEW billing_invoice_balances AS
-SELECT i.*, COALESCE(a.paid, 0)::bigint AS paid_minor,
-    (i.total_minor - COALESCE(a.paid, 0))::bigint AS outstanding_minor,
-    CASE WHEN COALESCE(a.paid, 0) = i.total_minor THEN 'PAID'
-         WHEN COALESCE(a.paid, 0) > 0 THEN 'PARTIAL' ELSE 'UNPAID' END AS payment_status
-FROM billing_invoices i LEFT JOIN (
+SELECT i.*, (COALESCE(a.paid, 0) - COALESCE(x.reversed, 0))::bigint AS paid_minor,
+    (i.total_minor - COALESCE(a.paid, 0) + COALESCE(x.reversed, 0))::bigint AS outstanding_minor,
+    CASE WHEN COALESCE(a.paid, 0) - COALESCE(x.reversed, 0) = i.total_minor THEN 'PAID'
+         WHEN COALESCE(a.paid, 0) - COALESCE(x.reversed, 0) > 0 THEN 'PARTIAL' ELSE 'UNPAID' END AS payment_status
+FROM billing_invoices i
+LEFT JOIN (
     SELECT invoice_id, SUM(amount_minor) AS paid FROM billing_allocations GROUP BY invoice_id
-) a ON a.invoice_id = i.id;
+) a ON a.invoice_id = i.id
+LEFT JOIN (
+    SELECT invoice_id, SUM(amount_minor) AS reversed FROM billing_reversals WHERE kind = 'ALLOCATION' GROUP BY invoice_id
+) x ON x.invoice_id = i.id;
 ALTER TABLE billing_receipts ADD COLUMN IF NOT EXISTS target_invoice_id UUID REFERENCES billing_invoices(id);
 CREATE OR REPLACE VIEW billing_receipt_balances AS
-SELECT r.id,r.subscriber_id,r.source,r.external_reference,r.transaction_id,r.amount_minor,r.currency,r.reason,r.created_at, COALESCE(a.allocated, 0)::bigint AS allocated_minor,
-    (r.amount_minor - COALESCE(a.allocated, 0))::bigint AS unallocated_minor, r.target_invoice_id
-FROM billing_receipts r LEFT JOIN (
+SELECT r.id, r.subscriber_id, r.source, r.external_reference, r.transaction_id, r.amount_minor, r.currency, r.reason, r.created_at,
+    (COALESCE(a.allocated, 0) - COALESCE(v.allocated_reversed, 0))::bigint AS allocated_minor,
+    (r.amount_minor - COALESCE(a.allocated, 0) + COALESCE(v.allocated_reversed, 0) - COALESCE(v.receipt_reversed, 0))::bigint AS unallocated_minor,
+    r.target_invoice_id,
+    (COALESCE(v.allocated_reversed, 0) + COALESCE(v.receipt_reversed, 0))::bigint AS reversed_minor,
+    (v.receipt_reversed IS NOT NULL) AS receipt_reversed
+FROM billing_receipts r
+LEFT JOIN (
     SELECT receipt_id, SUM(amount_minor) AS allocated FROM billing_allocations GROUP BY receipt_id
-) a ON a.receipt_id = r.id;
+) a ON a.receipt_id = r.id
+LEFT JOIN (
+    SELECT receipt_id,
+        SUM(amount_minor) FILTER (WHERE kind = 'ALLOCATION') AS allocated_reversed,
+        SUM(amount_minor) FILTER (WHERE kind = 'RECEIPT') AS receipt_reversed
+    FROM billing_reversals GROUP BY receipt_id
+) v ON v.receipt_id = r.id;
 
 -- Permanent PayBill identifiers are service-specific and never reassigned.
 ALTER TABLE subscriber_services ADD COLUMN IF NOT EXISTS billing_account VARCHAR(20)

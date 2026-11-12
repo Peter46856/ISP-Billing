@@ -68,6 +68,9 @@ async function allocatePayment(body, actor, ip) {
         if (BigInt(amount_minor) > BigInt(balance.outstanding_minor)) throw problem('Allocation exceeds the invoice outstanding balance.');
         const allocation = await client.query(`INSERT INTO billing_allocations (receipt_id, invoice_id, request_key, amount_minor, reason)
             VALUES ($1,$2,$3,$4,$5) RETURNING *`, [receipt_id, invoice_id, request_key, amount_minor, reason.trim()]);
+        // A manual allocation is the operator's decision about reversed funds;
+        // automatic allocation for this receipt may resume.
+        await client.query('DELETE FROM billing_receipt_auto_holds WHERE receipt_id = $1', [receipt_id]);
         await audit(client, actor, ip, 'ALLOCATE_INVOICE_PAYMENT', allocation.rows[0].id, { receipt_id, invoice_id, amount_minor, reason: reason.trim() });
         return { allocation: allocation.rows[0], replayed: false, service_id: invoice.rows[0].service_id };
     });

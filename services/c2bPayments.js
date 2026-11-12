@@ -60,7 +60,7 @@ async function matchPayment(id,body,actor){
 // service named by the PayBill account, never another service sharing its phone.
 async function allocateServiceFunds(serviceId){
     return withTransaction(async client=>{
-        const receipts=await client.query(`SELECT r.id,r.target_invoice_id FROM billing_receipts r LEFT JOIN mpesa_c2b_payments p ON p.receipt_id=r.id LEFT JOIN transactions t ON t.id=r.transaction_id WHERE p.service_id=$1 OR t.service_id=$1 ORDER BY r.created_at,r.id FOR UPDATE OF r`,[serviceId]);
+        const receipts=await client.query(`SELECT r.id,r.target_invoice_id FROM billing_receipts r LEFT JOIN mpesa_c2b_payments p ON p.receipt_id=r.id LEFT JOIN transactions t ON t.id=r.transaction_id WHERE (p.service_id=$1 OR t.service_id=$1) AND NOT EXISTS (SELECT 1 FROM billing_receipt_auto_holds h WHERE h.receipt_id=r.id) ORDER BY r.created_at,r.id FOR UPDATE OF r`,[serviceId]);
         for(const r of receipts.rows){
             const available=(await client.query('SELECT unallocated_minor FROM billing_receipt_balances WHERE id=$1',[r.id])).rows[0];let left=BigInt(available.unallocated_minor);
             if(left===0n)continue;

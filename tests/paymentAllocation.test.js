@@ -20,12 +20,13 @@ function setup(unallocated = '1000', outstanding = '1000', subscriber = id) {
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ subscriber_id: subscriber, service_id: 'svc' }] })
         .mockResolvedValueOnce({ rows: [{ unallocated_minor: unallocated, outstanding_minor: outstanding }] });
 }
-test('partial allocation locks receipt then invoice, checks current balances and audits', async () => {
-    setup(); client.query.mockResolvedValueOnce({ rows: [{ id: other }] }).mockResolvedValueOnce({});
+test('partial allocation locks receipt then invoice, checks current balances, clears the reversal hold and audits', async () => {
+    setup(); client.query.mockResolvedValueOnce({ rows: [{ id: other }] }).mockResolvedValueOnce({}).mockResolvedValueOnce({});
     expect((await allocatePayment(allocation, 'operator', '127.0.0.1')).replayed).toBe(false);
     expect(client.query.mock.calls[2][0]).toContain('billing_receipts');
     expect(client.query.mock.calls[3][0]).toContain('billing_invoices');
-    expect(client.query.mock.calls[6][1][1]).toBe('ALLOCATE_INVOICE_PAYMENT');
+    expect(client.query.mock.calls[6][0]).toContain('billing_receipt_auto_holds');
+    expect(client.query.mock.calls[7][1][1]).toBe('ALLOCATE_INVOICE_PAYMENT');
     expect(reactToServicePayment).toHaveBeenCalledWith('svc');
 });
 test('a replayed allocation does not queue another access change', async () => {

@@ -330,8 +330,9 @@ fund immutable invoice allocations. Partial/paid balances are computed from the
 ledger, with concurrent receipt and invoice limits and idempotent retries.
 Existing voucher-backed payments cannot be allocated again. See
 [payment allocation operations](docs/payment-allocation.md). Automatic collection
-through subscriber-initiated STK and PayBill is available; ledger reversals remain
-subsequent work.
+through subscriber-initiated STK and PayBill is available. A mis-posted receipt
+or allocation is corrected with an audited compensating reversal; the original
+row is never edited.
 
 
 ## Administrator portal

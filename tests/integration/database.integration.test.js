@@ -221,3 +221,77 @@ describeDb('backup script against real Postgres', () => {
         }
     }, 180000);
 });
+
+describeDb('billing reversal ledger against real Postgres', () => {
+    const ids = {
+        subscriber: '11111111-1111-4111-8111-111111111111',
+        service: '22222222-2222-4222-8222-222222222222',
+        invoice: '33333333-3333-4333-8333-333333333333',
+        receipt: '44444444-4444-4444-8444-444444444444',
+        allocation: '55555555-5555-4555-8555-555555555555',
+    };
+
+    beforeAll(async () => {
+        if (!CONNECTION) return;
+        const schemaSql = fs.readFileSync(path.resolve(__dirname, '..', '..', 'db', 'schema.sql'), 'utf8');
+        // Apply twice: production startup re-runs this file, so the appended
+        // view definitions must stay replaceable in their original column order.
+        await withSchema((client) => client.query(schemaSql));
+        await withSchema((client) => client.query(schemaSql));
+        await withSchema(async (client) => {
+            await client.query(`INSERT INTO pricing_plans (plan_name, price_kes, speed_limit_up_down, session_duration_mins)
+                VALUES ('IT reversal plan', 100, '10M/10M', 43200)`);
+            await client.query(`INSERT INTO subscribers (id, external_reference, display_name, phone)
+                VALUES ($1, 'IT-REV-1', 'Reversal Customer', '254712345678')`, [ids.subscriber]);
+            await client.query(`INSERT INTO subscriber_services (id, subscriber_id, service_reference, access_type, plan_id)
+                VALUES ($1, $2, 'IT-REV-SVC', 'PPPOE', (SELECT id FROM pricing_plans WHERE plan_name = 'IT reversal plan'))`,
+            [ids.service, ids.subscriber]);
+            await client.query(`INSERT INTO billing_invoices
+                (id, subscriber_id, service_id, request_key, request_hash, description, period_start, period_end, due_date, subtotal_minor, tax_bps, tax_minor, total_minor)
+                VALUES ($1, $2, $3, 'it-reversal-invoice', repeat('a', 64), 'IT reversal invoice', '2026-01-01', '2026-01-31', '2026-01-01', 10000, 0, 0, 10000)`,
+            [ids.invoice, ids.subscriber, ids.service]);
+            await client.query(`INSERT INTO billing_receipts (id, subscriber_id, source, external_reference, amount_minor, reason)
+                VALUES ($1, $2, 'CASH_MANUAL', 'IT-REV-CASH-1', 10000, 'Cash counted for the reversal integration test')`,
+            [ids.receipt, ids.subscriber]);
+            await client.query(`INSERT INTO billing_allocations (id, receipt_id, invoice_id, request_key, amount_minor, reason)
+                VALUES ($1, $2, $3, 'it-reversal-allocation', 6000, 'Partial payment for the reversal integration test')`,
+            [ids.allocation, ids.receipt, ids.invoice]);
+        });
+    });
+
+    async function balance(statement, params) {
+        return withSchema(async (client) => (await client.query(statement, params)).rows[0]);
+    }
+
+    test('an allocation reversal re-opens the invoice and frees the receipt', async () => {
+        const invoice = await balance('SELECT paid_minor::text, outstanding_minor::text, payment_status FROM billing_invoice_balances WHERE id = $1', [ids.invoice]);
+        expect(invoice).toEqual({ paid_minor: '6000', outstanding_minor: '4000', payment_status: 'PARTIAL' });
+
+        await withSchema(async (client) => {
+            await client.query(`INSERT INTO billing_reversals (kind, allocation_id, receipt_id, invoice_id, request_key, amount_minor, reason)
+                VALUES ('ALLOCATION', $1, $2, $3, 'it-reversal-allocation-1', 6000, 'Integration test reverses the allocation')`,
+            [ids.allocation, ids.receipt, ids.invoice]);
+            await client.query(`INSERT INTO billing_receipt_auto_holds (receipt_id, reason) VALUES ($1, 'Allocation reversed')`, [ids.receipt]);
+        });
+
+        const reverted = await balance('SELECT paid_minor::text, outstanding_minor::text, payment_status FROM billing_invoice_balances WHERE id = $1', [ids.invoice]);
+        expect(reverted).toEqual({ paid_minor: '0', outstanding_minor: '10000', payment_status: 'UNPAID' });
+        const receipt = await balance('SELECT allocated_minor::text, unallocated_minor::text, reversed_minor::text, receipt_reversed FROM billing_receipt_balances WHERE id = $1', [ids.receipt]);
+        expect(receipt).toEqual({ allocated_minor: '0', unallocated_minor: '10000', reversed_minor: '6000', receipt_reversed: false });
+    });
+
+    test('a receipt reversal offsets the remaining receipt value', async () => {
+        await withSchema((client) => client.query(`INSERT INTO billing_reversals (kind, receipt_id, request_key, amount_minor, reason)
+            VALUES ('RECEIPT', $1, 'it-reversal-receipt-1', 10000, 'Integration test reverses the receipt')`, [ids.receipt]));
+        const receipt = await balance('SELECT allocated_minor::text, unallocated_minor::text, reversed_minor::text, receipt_reversed FROM billing_receipt_balances WHERE id = $1', [ids.receipt]);
+        expect(receipt).toEqual({ allocated_minor: '0', unallocated_minor: '0', reversed_minor: '16000', receipt_reversed: true });
+    });
+
+    test('the original allocation is immutable and a receipt reverses once', async () => {
+        await expect(withSchema((client) => client.query('UPDATE billing_allocations SET amount_minor = 1 WHERE id = $1', [ids.allocation])))
+            .rejects.toThrow(/immutable/);
+        const duplicate = withSchema((client) => client.query(`INSERT INTO billing_reversals (kind, receipt_id, request_key, amount_minor, reason)
+            VALUES ('RECEIPT', $1, 'it-reversal-receipt-2', 10000, 'A second receipt reversal must fail')`, [ids.receipt]));
+        await expect(duplicate).rejects.toMatchObject({ code: '23505' });
+    });
+});

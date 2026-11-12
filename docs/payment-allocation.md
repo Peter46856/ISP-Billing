@@ -51,10 +51,30 @@ The globally unique request_key makes retries safe. Exact retries return the ori
 
 Both history lists support `limit=50&offset=0`, maximum limit 200. Unknown parent IDs return empty lists. Invoice and receipt balances are computed from committed append-only records in a single SQL statement, rather than mutable cached totals. Issuance/replay responses remain the original invoice snapshot; use GET for current balances.
 
-Database triggers reject updates/deletes of receipts and allocations. Allocation creation must use the application transaction and locking protocol; direct database writers can bypass business checks and must not insert ledger rows. There is no edit, refund, reversal, unallocation or receipt reassignment endpoint. Errors in recorded cash/ownership and subsequent chargebacks require investigation; do not delete or alter ledger entries. A future explicit compensating-entry workflow is needed before those cases can be automated.
+Database triggers reject updates/deletes of receipts and allocations. Allocation creation must use the application transaction and locking protocol; direct database writers can bypass business checks and must not insert ledger rows.
+
+## Reverse an allocation or receipt
+
+Receipts and allocations stay immutable. A correction appends a compensating `billing_reversals` entry that the balance views subtract, so history keeps both the mistake and its correction.
+
+`POST /api/admin/allocations/{allocation-uuid}/reverse`
+
+```json
+{"request_key": "reversal-2026-0001", "reason": "Allocated to the wrong invoice"}
+```
+
+`POST /api/admin/billing-receipts/{receipt-uuid}/reverse`
+
+```json
+{"request_key": "reversal-2026-0002", "reason": "Duplicate cash receipt entry"}
+```
+
+Reversing an allocation posts its full amount back to the receipt and re-opens the invoice. Because freed money would otherwise be spent again by the automatic pass, the receipt is placed on an automatic-allocation hold; the next manual allocation from that receipt clears the hold. A receipt reversal requires every allocation from it to be reversed first and offsets the receipt for its full recorded amount. Both actions lock the receipt and invoice in the same order as allocation, require a globally unique `request_key` and a 10-1000 character reason, write an admin audit row, and re-evaluate service access when an invoice is no longer paid. Exact retries return 200 with `replayed: true`; changed details or a second reversal return 409.
+
+Reversal is a financial correction, not a refund. It does not move money, contact the payer or reopen a payment gateway collection. Confirm the physical refund or cash adjustment through your own process and record it separately.
 
 This layer only records money. Subscriber-initiated STK and PayBill payments can additionally settle invoices and drive access automatically through an enabled service billing policy; see [subscriber renewal](subscriber-renewal.md). Recording a receipt or allocation on its own does not initiate a gateway collection.
 
 ## Validation
 
-Unit tests cover input precision, ownership, limits, retries, voucher double-spending, unsuccessful transaction rejection, audit errors and HTTP authentication. The isolated PostgreSQL lab exercises concurrent invoice/receipt limits, exact transaction conversion, partial-to-paid transitions, audit rollback, immutability and populated migrations. FreeRADIUS regression checks run alongside them. No live cash transaction, payment gateway or router is used.
+Unit tests cover input precision, ownership, limits, retries, voucher double-spending, unsuccessful transaction rejection, audit errors, reversal idempotency, allocation-before-receipt ordering and HTTP authentication. The isolated PostgreSQL lab exercises concurrent invoice/receipt limits, exact transaction conversion, partial-to-paid transitions, audit rollback, immutability and populated migrations. FreeRADIUS regression checks run alongside them. No live cash transaction, payment gateway or router is used.

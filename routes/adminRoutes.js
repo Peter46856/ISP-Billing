@@ -45,6 +45,8 @@ router.post('/acs/devices/:id/actions',async(req,res)=>{try{return res.status(20
 
 router.post('/billing-receipts', invoices.receipt);
 router.get('/subscribers/:id/receipts', invoices.receipts);
+router.post('/billing-receipts/:id/reverse', invoices.reverseReceiptEntry);
+router.post('/allocations/:id/reverse', invoices.reverseAllocationEntry);
 router.post('/invoices/:id/allocations', invoices.allocate);
 router.get('/invoices/:id/allocations', invoices.allocations);
 router.post('/invoices', invoices.issue);
