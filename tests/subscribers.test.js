@@ -223,7 +223,7 @@ test('subscriber detail returns plan, amount due and PPPoE username', async () =
     expect(query.mock.calls[1][0]).not.toContain('encrypted_password');
 });
 test.each(['HOTSPOT', 'PPPOE'])('creates an audited draft %s service without network commands', async access_type => {
-    client.query.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 1 })
+    client.query.mockResolvedValueOnce({ rowCount: 1, rows: [{ id, archived_at: null }] }).mockResolvedValueOnce({ rowCount: 1 })
         .mockResolvedValueOnce({ rows: [{ id, status: 'DRAFT', access_type }] }).mockResolvedValueOnce({});
     const res = await request(app()).post(`/admin/subscribers/${id}/services`).set('Authorization', auth()).send({ service_reference: 'line-1', access_type, plan_id: 1, status: 'ACTIVE' });
     expect(res.status).toBe(201);
@@ -232,7 +232,7 @@ test.each(['HOTSPOT', 'PPPOE'])('creates an audited draft %s service without net
     expect(client.query.mock.calls[3][1][1]).toBe('CREATE_SERVICE');
 });
 test('inactive plan prevents service creation', async () => {
-    client.query.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 0 });
+    client.query.mockResolvedValueOnce({ rowCount: 1, rows: [{ id, archived_at: null }] }).mockResolvedValueOnce({ rowCount: 0 });
     const res = await request(app()).post(`/admin/subscribers/${id}/services`).set('Authorization', auth()).send({ service_reference: 'line-1', access_type: 'HOTSPOT', plan_id: 1 });
     expect(res.status).toBe(409);
     expect(client.query).toHaveBeenCalledTimes(2);
