@@ -342,8 +342,13 @@ row is never edited.
 Open [the admin workspace](http://127.0.0.1:4000/admin/) and sign in with the
 configured administrator credentials. It includes subscriber/service creation,
 plans, invoices, receipts and allocation, plus payment/network/exception views.
-No separate frontend server is required. See [portal operations](docs/admin-portal.md)
-for session behavior, result limits and workflows still available only through APIs.
+Subscribers, services, plans, routers, gateways, billing policies, PPPoE
+configuration and CPE mappings can be edited, archived or removed with an
+audited reason and typed confirmation; invoices, receipts, allocations and
+audit entries stay immutable. No separate frontend server is required. See
+[portal operations](docs/admin-portal.md) for session behavior, result limits and
+workflows still available only through APIs, and [record management](docs/record-management.md)
+for archive-versus-delete rules and the full endpoint list.
 
 
 ## Multi-ISP platform and accounts
