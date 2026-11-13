@@ -185,6 +185,14 @@ CREATE TABLE IF NOT EXISTS platform.acs_actions (
 );
 CREATE INDEX IF NOT EXISTS idx_platform_acs_actions_device ON platform.acs_actions(device_id, created_at DESC);
 
+-- A CPE mapping may be archived after it has action history, and the physical
+-- device can then be mapped again. Uniqueness only applies to live mappings.
+ALTER TABLE platform.acs_devices ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE platform.acs_devices DROP CONSTRAINT IF EXISTS acs_devices_acs_device_id_key;
+ALTER TABLE platform.acs_devices DROP CONSTRAINT IF EXISTS acs_devices_tenant_id_service_id_key;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_acs_devices_active_acs ON platform.acs_devices(acs_device_id) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_acs_devices_active_service ON platform.acs_devices(tenant_id, service_id) WHERE archived_at IS NULL;
+
 -- Manual and administrative blocks are independent. Invoice arrears never
 -- set either flag and therefore never remove an ISP from worker passes.
 CREATE TABLE IF NOT EXISTS platform.tenant_restrictions (

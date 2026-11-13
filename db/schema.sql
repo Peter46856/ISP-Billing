@@ -703,3 +703,22 @@ CREATE TABLE IF NOT EXISTS subscriber_notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_subscriber_notifications_queue ON subscriber_notifications(created_at) WHERE status = 'QUEUED';
 CREATE INDEX IF NOT EXISTS idx_subscriber_notifications_subscriber ON subscriber_notifications(subscriber_id, created_at DESC);
+
+-- ---------------------------------------------------------------------
+-- Record lifecycle: operational and configuration records can be archived
+-- or physically removed when they have no history. Financial rows and audit
+-- entries are never given these columns and remain immutable.
+-- ---------------------------------------------------------------------
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE subscriber_services ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE pricing_plans ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE network_access_servers ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE hotspot_users ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
+ALTER TABLE hotspot_users ADD COLUMN IF NOT EXISTS revoke_reason VARCHAR(1000);
+ALTER TABLE subscriber_notifications ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+ALTER TABLE subscriber_notifications ADD COLUMN IF NOT EXISTS cancel_reason VARCHAR(1000);
+
+CREATE INDEX IF NOT EXISTS idx_subscribers_active ON subscribers(created_at DESC, id) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_subscriber_services_active ON subscriber_services(subscriber_id, created_at) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_pricing_plans_archived ON pricing_plans(id) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_nas_active ON network_access_servers(name) WHERE archived_at IS NULL;
