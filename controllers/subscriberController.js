@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { query, withTransaction } = require('../db');
 const { encryptSecret } = require('../utils/crypto');
 const { issueInvoiceWithClient } = require('../services/invoicing');
+const { listForSubscriber } = require('../services/subscriberNotifications');
 const { normalizeKenyanPhone } = require('../utils/phoneNormalizer');
 const logger = require('../utils/logger');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -223,6 +224,15 @@ async function getSubscriber(req, res) {
         return res.json({ subscriber: subscriber.rows[0], services: services.rows });
     } catch (err) { return error(res, err); }
 }
+async function notifications(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
+    const limit = Number(req.query.limit || 50), offset = Number(req.query.offset || 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: 'Invalid pagination.' });
+    try {
+        const rows = await listForSubscriber(req.params.id, limit, offset);
+        return res.json({ notifications: rows });
+    } catch (err) { return error(res, err); }
+}
 async function createService(req, res) {
     const { service_reference, access_type, plan_id } = req.body || {};
     if (!uuid.test(req.params.id) || !text(service_reference, 100) || !['HOTSPOT', 'PPPOE'].includes(access_type) || !Number.isSafeInteger(plan_id) || plan_id < 1 || plan_id > 2147483647) {
@@ -273,4 +283,4 @@ async function listServiceVouchers(req, res) {
         return res.json({ vouchers: result.rows });
     } catch (err) { return error(res, err); }
 }
-module.exports = { createSubscriber, listSubscribers, getSubscriber, createService, linkVoucher, listServiceVouchers };
+module.exports = { createSubscriber, listSubscribers, getSubscriber, notifications, createService, linkVoucher, listServiceVouchers };

@@ -34,8 +34,16 @@ CREATE TABLE IF NOT EXISTS gateways_config (
 
     CONSTRAINT uq_gateways_provider_name UNIQUE (provider_name),
     CONSTRAINT chk_gateways_provider_name_valid CHECK (
-        provider_name IN ('MPESA_DARAJA', 'AIRTEL_MONEY', 'MIKROTIK_ROUTER', 'CASH_MANUAL')
+        provider_name IN ('MPESA_DARAJA', 'AIRTEL_MONEY', 'MIKROTIK_ROUTER', 'CASH_MANUAL', 'AFRICAS_TALKING_SMS')
     )
+);
+
+-- The inline constraint above is skipped by CREATE TABLE IF NOT EXISTS on an
+-- existing database, so replace it every startup to admit the ISP's own SMS
+-- gateway without touching stored credentials.
+ALTER TABLE gateways_config DROP CONSTRAINT IF EXISTS chk_gateways_provider_name_valid;
+ALTER TABLE gateways_config ADD CONSTRAINT chk_gateways_provider_name_valid CHECK (
+    provider_name IN ('MPESA_DARAJA', 'AIRTEL_MONEY', 'MIKROTIK_ROUTER', 'CASH_MANUAL', 'AFRICAS_TALKING_SMS')
 );
 
 COMMENT ON COLUMN gateways_config.credentials_json IS 'Opaque JSON blob. Sensitive fields (consumer_secret, passkey, router_pass) MUST be encrypted at rest by the application before insert (see utils/crypto.js encryptSecret). Only decrypted in-memory when a gateway call is made.';
@@ -671,3 +679,27 @@ CREATE TABLE IF NOT EXISTS billing_dunning_notices (
  UNIQUE (invoice_id, stage)
 );
 CREATE INDEX IF NOT EXISTS idx_billing_dunning_notices_service ON billing_dunning_notices(service_id, created_at DESC);
+
+-- Subscriber-facing message outbox. One row per intended SMS notice, queued
+-- only while an SMS gateway is enabled. Delivery is best-effort and separate
+-- from the financial transaction that created it; the invoice or dunning
+-- notice is authoritative even if the message later fails.
+CREATE TABLE IF NOT EXISTS subscriber_notifications (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ subscriber_id UUID NOT NULL REFERENCES subscribers(id),
+ service_id UUID REFERENCES subscriber_services(id),
+ invoice_id UUID REFERENCES billing_invoices(id),
+ kind VARCHAR(16) NOT NULL CHECK (kind IN ('INVOICE_ISSUED','DUE_SOON','OVERDUE')),
+ channel VARCHAR(8) NOT NULL DEFAULT 'SMS' CHECK (channel = 'SMS'),
+ recipient VARCHAR(15) NOT NULL CHECK (recipient ~ '^(2547|2541)[0-9]{8}$'),
+ body VARCHAR(480) NOT NULL CHECK (length(body) > 0),
+ request_key VARCHAR(100) NOT NULL UNIQUE,
+ status VARCHAR(12) NOT NULL DEFAULT 'QUEUED' CHECK (status IN ('QUEUED','PROCESSING','SENT','FAILED','CANCELLED')),
+ attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+ provider_reference VARCHAR(200),
+ error_message VARCHAR(200),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ sent_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_subscriber_notifications_queue ON subscriber_notifications(created_at) WHERE status = 'QUEUED';
+CREATE INDEX IF NOT EXISTS idx_subscriber_notifications_subscriber ON subscriber_notifications(subscriber_id, created_at DESC);

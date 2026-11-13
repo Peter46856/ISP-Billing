@@ -28,6 +28,7 @@ const { startExpiryWorker } = require('./workers/expiryWorker');
 const { startReconciliationWorker } = require('./workers/reconciliationWorker');
 const { startPlatformBillingWorker } = require('./workers/platformBillingWorker');
 const { startNotificationWorker } = require('./workers/notificationWorker');
+const { startSubscriberNotificationWorker } = require('./workers/subscriberNotificationWorker');
 const { startWhatsAppWorker } = require('./workers/whatsappWorker');
 const { startRetentionWorker } = require('./workers/retentionWorker');
 
@@ -146,6 +147,7 @@ async function bootstrap() {
                 startReconciliationWorker(),
                 startPlatformBillingWorker(),
                 startNotificationWorker(),
+                startSubscriberNotificationWorker(),
                 startWhatsAppWorker(),
                 startRetentionWorker()
             );

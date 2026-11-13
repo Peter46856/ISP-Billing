@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('crypto');
 const { withTransaction } = require('../db');
+const { queueIssuedInvoice } = require('./subscriberNotifications');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function problem(message, status) { return Object.assign(new Error(message), { status }); }
 function date(value) {
@@ -43,6 +44,10 @@ async function insertInvoice(client, input, actor, ip) {
     await client.query(`INSERT INTO admin_audit_log (admin_username, action, resource_type, resource_id, details_json, ip_address)
         VALUES ($1, 'ISSUE_INVOICE', 'billing_invoices', $2, $3, $4)`,
     [actor, invoice.id, JSON.stringify({ service_id: input.service_id, request_key: input.request_key, total_minor: invoice.total_minor }), ip]);
+    // Queue the subscriber message in the same transaction as the invoice so
+    // the request key deduplicates both. The service returns null when this
+    // ISP has no active SMS gateway, so no backlog is created while SMS is off.
+    await queueIssuedInvoice(client, invoice);
     return { invoice, replayed: false };
 }
 async function issueInvoice(body, actor, ip) {

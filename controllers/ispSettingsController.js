@@ -5,7 +5,7 @@ const {encryptSecret,decryptSecret}=require('../utils/crypto');
 const {currentTenant}=require('../utils/tenantContext');
 const logger=require('../utils/logger');
 const secretKeys=['consumer_secret','passkey','webhook_secret','router_pass','api_key'];
-const fields={MPESA_DARAJA:['consumer_key','consumer_secret','shortcode','passkey','callback_url','environment'],AIRTEL_MONEY:['api_key','base_url','webhook_secret'],MIKROTIK_ROUTER:['router_host','router_port','router_user','router_pass','use_ssl','nas_id']};
+const fields={MPESA_DARAJA:['consumer_key','consumer_secret','shortcode','passkey','callback_url','environment'],AIRTEL_MONEY:['api_key','base_url','webhook_secret'],MIKROTIK_ROUTER:['router_host','router_port','router_user','router_pass','use_ssl','nas_id'],AFRICAS_TALKING_SMS:['username','api_key','sender_id','environment']};
 const validId=id=>typeof id==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id);
 const text=(v,max=512)=>typeof v==='string'&&v.trim().length>0&&v.length<=max;
 const reason=v=>text(v,1000)&&v.trim().length>=10;
@@ -33,6 +33,9 @@ function validate(provider,data){
         httpsUrl(data.base_url,'Aggregator API base URL');
     }else if(provider==='MIKROTIK_ROUTER'&&!data.nas_id){
         if(!host(data.router_host)||!text(data.router_user)||!text(data.router_pass,2048)||!Number.isInteger(data.router_port)||data.router_port<1||data.router_port>65535||data.use_ssl!==true)throw problem('Valid router host, HTTPS port, user and password required.');
+    }else if(provider==='AFRICAS_TALKING_SMS'){
+        const sender=typeof data.sender_id==='string'?data.sender_id:'';
+        if(!text(data.username,100)||!text(data.api_key,2048)||sender.length>30||!['sandbox','production'].includes(data.environment))throw problem('Provide the Africa\'s Talking username, API key, optional sender ID, and sandbox or production environment.');
     }
 }
 async function listGateways(_req,res){try{return res.json({gateways:(await query('SELECT id,provider_name,is_active,updated_at,credentials_json FROM gateways_config ORDER BY provider_name')).rows.map(safeGateway)});}catch(err){return fail(res,err);}}

@@ -81,6 +81,7 @@ router.post('/services/:id/network-state', network.requestServiceState);
 router.post('/subscribers', subscribers.createSubscriber);
 router.get('/subscribers', subscribers.listSubscribers);
 router.get('/subscribers/:id', subscribers.getSubscriber);
+router.get('/subscribers/:id/notifications', subscribers.notifications);
 router.post('/subscribers/:id/services', subscribers.createService);
 router.post('/services/:id/vouchers', subscribers.linkVoucher);
 router.get('/services/:id/vouchers', subscribers.listServiceVouchers);

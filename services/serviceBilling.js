@@ -2,6 +2,7 @@
 const {query,withTransaction}=require('../db');
 const {reachedStages}=require('./restrictions');
 const {issueInvoice}=require('./invoicing');
+const {queueDunningNotice}=require('./subscriberNotifications');
 const {allocateServiceFunds}=require('./c2bPayments');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const problem=(message,status=400)=>Object.assign(new Error(message),{status});
@@ -65,11 +66,16 @@ async function setServiceRestriction(id,body,actor){
 }
 async function recordSubscriberDunning(){
     const asOf=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Nairobi'});
-    const invoices=(await query(`SELECT id,service_id,due_date::text AS due_on FROM billing_invoice_balances WHERE outstanding_minor>0`)).rows;
+    const invoices=(await query(`SELECT id,service_id,due_date::text AS due_on FROM billing_invoice_balances WHERE outstanding_minor>0`)).rows||[];
     for(const invoice of invoices){
-        for(const stage of reachedStages(invoice.due_on,asOf)){
-            await query(`INSERT INTO billing_dunning_notices(invoice_id,service_id,stage) VALUES($1,$2,$3) ON CONFLICT(invoice_id,stage) DO NOTHING`,[invoice.id,invoice.service_id,stage]);
-        }
+        // The notice row is the deduplication lock. Only the pass that actually
+        // inserts a stage queues its SMS, so a reminder is never sent twice.
+        await withTransaction(async client=>{
+            for(const stage of reachedStages(invoice.due_on,asOf)){
+                const inserted=await client.query(`INSERT INTO billing_dunning_notices(invoice_id,service_id,stage) VALUES($1,$2,$3) ON CONFLICT(invoice_id,stage) DO NOTHING RETURNING id,invoice_id,service_id,stage`,[invoice.id,invoice.service_id,stage]);
+                if(inserted&&inserted.rowCount)await queueDunningNotice(client,inserted.rows[0]);
+            }
+        });
     }
 }
 async function runServiceBillingPass(){
@@ -82,4 +88,4 @@ async function runServiceBillingPass(){
         finally{await query('UPDATE service_billing_policies SET updated_at=NOW() WHERE service_id=$1',[id]);}
     }
 }
-module.exports={savePolicy,issueCurrentInvoice,reconcileAccess,setServiceRestriction,runServiceBillingPass};
+module.exports={savePolicy,issueCurrentInvoice,reconcileAccess,setServiceRestriction,recordSubscriberDunning,runServiceBillingPass};

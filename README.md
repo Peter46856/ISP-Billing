@@ -49,7 +49,8 @@ hotspot-billing/
 │   └── transactionProcessor.js
 ├── workers/
 │   ├── expiryWorker.js            # disable/remove expired vouchers
-│   └── reconciliationWorker.js    # retry failed router provisioning
+│   ├── reconciliationWorker.js    # retry failed router provisioning
+│   └── subscriberNotificationWorker.js # deliver queued subscriber SMS
 ├── controllers/
 │   ├── webhookController.js
 │   ├── publicController.js
@@ -108,6 +109,7 @@ npm start
 RUN_WORKERS_EMBEDDED=false npm start
 node workers/expiryWorker.js &
 node workers/reconciliationWorker.js &
+node workers/subscriberNotificationWorker.js &
 ```
 
 Run tests:

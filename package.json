@@ -11,6 +11,7 @@
     "worker:reconcile": "node workers/reconciliationWorker.js",
     "worker:platform": "node workers/platformBillingWorker.js",
     "worker:notifications": "node workers/notificationWorker.js",
+    "worker:subscriber-notifications": "node workers/subscriberNotificationWorker.js",
     "worker:whatsapp": "node workers/whatsappWorker.js",
     "test": "jest --runInBand --detectOpenHandles",
     "test:coverage": "jest --coverage --runInBand",

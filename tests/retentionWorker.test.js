@@ -144,6 +144,8 @@ describe('retention passes', () => {
         expect(payment.params[0]).toEqual(['PROCESSED', 'DISMISSED']);
         const provisioning = deleteQueries(client).find((query) => query.text.includes('provisioning_queue'));
         expect(provisioning.params[0]).toEqual(['SUCCESS', 'FAILED_PERMANENTLY']);
+        const notifications = deleteQueries(client).find((query) => query.text.includes('subscriber_notifications'));
+        expect(notifications.params).toEqual([['SENT', 'FAILED', 'CANCELLED'], 90, 1000]);
     });
 
     test('tenant pass deletes audit logs only when configured', async () => {
@@ -191,7 +193,7 @@ describe('retention passes', () => {
         registryTransaction.mockImplementation((callback) => callback(makeClient()));
 
         const ok = await runRetentionPass();
-        expect(ok.total).toBe(7);
+        expect(ok.total).toBe(8);
         expect(ok.failures).toBe(0);
 
         forEachTenant.mockRejectedValue(new Error('tenant offline'));

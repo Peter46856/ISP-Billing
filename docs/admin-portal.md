@@ -44,3 +44,5 @@ ISP router and gateway setup is now available in the portal. See [ISP setup](isp
 
 
 Permanent PayBill accounts, subscriber renewal, and opt-in PPPoE billing policies are described in [subscriber renewal](subscriber-renewal.md). Configure provider callbacks and restricted router networking before enabling them.
+
+Each ISP configures its own Africa's Talking SMS account under **Payment settings**. The subscriber detail view lists the latest invoice and reminder messages with status, attempts and provider reference. Enabling SMS does not replay old invoices; only messages queued while the gateway is active are delivered by the notification worker. See [subscriber renewal](subscriber-renewal.md#subscriber-invoice-and-reminder-messages).

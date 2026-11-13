@@ -38,6 +38,22 @@ Manual cash or other receipts use the existing reviewed receipt/allocation workf
 
 Workers must run; local startup disables embedded workers. `npm run worker:reconcile` processes subscription billing and PPPoE network jobs, while the payment worker confirms pending STK observations. Hotspot provisioning and expiry also require their existing workers.
 
+## Subscriber invoice and reminder messages
+
+Each ISP can connect its own Africa's Talking account under **Payment settings -> Africa's Talking SMS**. Enter the username, API key, optional registered sender ID and sandbox/production environment. The API key is encrypted at rest; saving an edit with a blank secret preserves the stored one. Enabling the gateway only allows future messages to be queued and submitted. It never sends a backlog of invoices that were issued while SMS was off.
+
+Messages are written to the tenant `subscriber_notifications` outbox:
+
+- `INVOICE_ISSUED` when an invoice is issued. It needs an active SMS gateway and a subscriber phone number at that moment.
+- `DUE_SOON` while an open invoice is due within the next three days and is not yet past due.
+- `OVERDUE` once an open invoice is past its due date.
+
+Reminders are sent only for invoices issued before today, so the invoice message always comes first. `GRACE` never produces an SMS. Invoice and notice request keys make queueing idempotent: a retried billing pass cannot queue the same message twice. Message content is limited to the invoice number, plan, amount, due date, PayBill shortcode and permanent account; it never includes router credentials or internal notes.
+
+Delivery is a separate worker pass. Run `npm run worker:subscriber-notifications`, or use the `hotspot-billing-subscriber-notification-worker` systemd unit. The worker claims one queued row at a time with `FOR UPDATE SKIP LOCKED`, submits it to Africa's Talking and records `SENT` with the provider message ID. A rejected or uncertain submission becomes `FAILED` with a generic reason; the recipient and message body are never written to logs. `PROCESSING` rows left by a crash stay visible for operator review. "Sent" means the provider accepted the message, not that the handset received it. Delivery failures never change an invoice, receipt or access decision.
+
+Operators can see the latest 200 messages, status, attempts and provider references under **Subscribers -> Open**. The same history is available from `GET /api/admin/subscribers/{subscriber-uuid}/notifications?limit=50&offset=0`. The retention worker removes only terminal (`SENT`/`FAILED`) rows older than the configured notification window; queued messages are never discarded by retention.
+
 ## Restricted renewal network
 
 `RESTRICT` uses this renewal path. `DISCONNECT` does not and requires no restricted profile. Create a **separate** RouterOS PPP profile with the configured rate, `only-one=yes` and `address-list=billing-renewal`. Use a dedicated, non-overlapping restricted address pool. Configure and review firewall rules for that list before enabling automation:

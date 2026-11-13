@@ -65,7 +65,7 @@ async function deleteByAge(client, { table, days, batchSize, ageColumn = 'create
 }
 
 async function runTenantRetention() {
-    const { paymentEventDays, statusCheckDays, serviceNetworkJobDays, auditLogDays } = config.retention;
+    const { paymentEventDays, statusCheckDays, serviceNetworkJobDays, notificationDays, auditLogDays } = config.retention;
     const batchSize = positiveInt(config.retention.batchSize, 5000);
     return withTransaction(async (client) => {
         const deleted = {};
@@ -80,6 +80,9 @@ async function runTenantRetention() {
         });
         deleted.provisioning_queue = await deleteTerminal(client, {
             table: 'provisioning_queue', statuses: ['SUCCESS', 'FAILED_PERMANENTLY'], days: serviceNetworkJobDays, batchSize,
+        });
+        deleted.subscriber_notifications = await deleteTerminal(client, {
+            table: 'subscriber_notifications', statuses: ['SENT', 'FAILED', 'CANCELLED'], days: notificationDays, batchSize,
         });
         if (auditLogDays > 0) {
             deleted.admin_audit_log = await deleteByAge(client, {

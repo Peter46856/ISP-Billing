@@ -30,4 +30,6 @@ Invoice and audit writes commit together. Database triggers reject updates and d
 
 This is an internal invoice record foundation. It does not transmit fiscal invoices, choose tax rules, generate PDFs or automatically collect payments. Recurring issuance and dunning-stage recording are handled by the service billing pass for services with an enabled billing policy; see [subscriber renewal](subscriber-renewal.md). Existing successful Hotspot payments remain unchanged. Audited receipts, payment allocation and partial-payment balances are now available; see [payment allocation](payment-allocation.md).
 
+When the ISP has an active Africa's Talking SMS gateway, issuing an invoice also queues an `INVOICE_ISSUED` subscriber message in the same transaction. Queueing is idempotent and delivery happens in a separate worker; a failed SMS never rolls back or edits the invoice, receipt or access state. See [subscriber renewal](subscriber-renewal.md#subscriber-invoice-and-reminder-messages).
+
 Validation covers input/date precision, integer rounding, retry identity, overlapping periods and HTTP authentication. The isolated PostgreSQL lab additionally exercises concurrent issuance, database immutability, audit-failure rollback and populated migration reruns. No production data or gateway is used.

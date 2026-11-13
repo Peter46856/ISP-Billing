@@ -215,22 +215,27 @@
         }]],data.routers));return p;
     }
     function gatewayForm(provider,row,slug) {
-        const mpesa=provider==='MPESA_DARAJA', configuration=row?.configuration||{}, secrets=row?.configured_secrets||{};
+        const mpesa=provider==='MPESA_DARAJA', sms=provider==='AFRICAS_TALKING_SMS', configuration=row?.configuration||{}, secrets=row?.configured_secrets||{};
         const secret=(name,label)=>field(name,label+(secrets[name]?' (saved; blank keeps it)':''),'password',{required:!secrets[name],autocomplete:'new-password'});
         const fields=mpesa?[
             field('environment','Daraja environment','select',{value:configuration.environment||'sandbox',options:[['sandbox','Sandbox'],['production','Production']]}),field('consumer_key','Consumer key','text',{value:configuration.consumer_key||''}),secret('consumer_secret','Consumer secret'),field('shortcode','Business shortcode','text',{value:configuration.shortcode||'',pattern:'[0-9]{1,20}'}),secret('passkey','STK passkey'),field('callback_url','Public HTTPS callback URL','url',{value:configuration.callback_url||'',placeholder:'https://billing.example.com/webhooks/'+slug+'/mpesa'})
+        ]:sms?[
+            field('environment','Environment','select',{value:configuration.environment||'sandbox',options:[['sandbox','Sandbox'],['production','Production']]}),field('username','Africa\'s Talking username','text',{value:configuration.username||'',maxLength:100}),secret('api_key','API key'),field('sender_id','Registered sender ID (optional in sandbox)','text',{value:configuration.sender_id||'',maxLength:30})
         ]:[field('base_url','Aggregator API base URL','url',{value:configuration.base_url||''}),secret('api_key','API key'),secret('webhook_secret','Webhook signing secret')];
-        modal(mpesa?'M-Pesa Daraja settings':'Aggregator adapter settings','Credentials belong to this ISP and are encrypted at rest. Blank saved secrets are preserved. Saving does not initiate a payment.'+(mpesa?' Use the public HTTPS callback route for this ISP.':' This is a generic aggregator adapter; confirm the provider implements the existing adapter contract before enabling.'),[...fields,field('is_active','Enabled','select',{value:String(row?.is_active??true),options:[['true','Enabled'],['false','Disabled']]}),reason()],d=>{const {reason,is_active,...credentials}=d;return api('/gateways/'+provider,'PUT',{credentials,is_active:is_active==='true',reason});});
+        const title=mpesa?'M-Pesa Daraja settings':sms?'Africa\'s Talking SMS settings':'Aggregator adapter settings';
+        const help='Credentials belong to this ISP and are encrypted at rest. Blank saved secrets are preserved. '+(mpesa?'Saving does not initiate a payment. Use the public HTTPS callback route for this ISP.':sms?'Invoice and reminder messages are queued only while this gateway is enabled. A failed SMS never changes an invoice or access decision.':'Saving does not initiate a payment. This is a generic aggregator adapter; confirm the provider implements the existing adapter contract before enabling.');
+        modal(title,help,[...fields,field('is_active',sms?'SMS delivery':'Enabled','select',{value:String(row?.is_active??true),options:[['true','Enabled'],['false','Disabled']]}),reason()],d=>{const {reason,is_active,...credentials}=d;return api('/gateways/'+provider,'PUT',{credentials,is_active:is_active==='true',reason});});
     }
     async function gatewayContent() {
         const [data,me]=await Promise.all([api('/gateways'),api('/me')]);const content=el('div');
-        for(const [provider,label] of [['MPESA_DARAJA','M-Pesa Daraja'],['AIRTEL_MONEY','Aggregator adapter (AIRTEL_MONEY)']]){
-            const row=data.gateways.find(g=>g.provider_name===provider),p=panel(label,'Status: '+(row?(row.is_active?'Enabled':'Disabled'):'Not configured'),button(row?'Edit settings':'Configure',()=>gatewayForm(provider,row,me.tenant?.slug||'default')));
-            p.append(el('p',row?'Saved secrets: '+(Object.keys(row.configured_secrets).filter(k=>row.configured_secrets[k]).join(', ')||'none'):'Add this ISP’s own payment credentials.'));
+        for(const [provider,label] of [['MPESA_DARAJA','M-Pesa Daraja'],['AIRTEL_MONEY','Aggregator adapter (AIRTEL_MONEY)'],['AFRICAS_TALKING_SMS','Africa\'s Talking SMS']]){
+            const row=data.gateways.find(g=>g.provider_name===provider),sms=provider==='AFRICAS_TALKING_SMS',p=panel(label,'Status: '+(row?(row.is_active?'Enabled':'Disabled'):'Not configured'),button(row?'Edit settings':'Configure',()=>gatewayForm(provider,row,me.tenant?.slug||'default')));
+            p.append(el('p',row?'Saved secrets: '+(Object.keys(row.configured_secrets).filter(k=>row.configured_secrets[k]).join(', ')||'none'):sms?'Connect this ISP’s own Africa’s Talking account so subscribers receive invoice and reminder SMS.':'Add this ISP’s own payment credentials.'));
+            if(sms)p.append(el('p','Enabling SMS does not send old invoices; only messages queued while the gateway was active are delivered. The notification worker must be running. Delivery failures remain visible in the subscriber message history.','muted'));
             if(mpesaProvider(provider)){
                 const slug=me.tenant?.slug||'default';p.append(el('p','Subscriber renewal portal: '+window.location.origin+'/renew/?isp='+encodeURIComponent(slug)),el('p','Daraja C2B confirmation: https://YOUR-PUBLIC-HOST/webhooks/'+slug+'/mpesa/c2b/confirmation'),el('p','Daraja C2B validation: https://YOUR-PUBLIC-HOST/webhooks/'+slug+'/mpesa/c2b/validation'),el('p','Register these public HTTPS URLs in Daraja. C2B receipt ingestion requires the server and reverse proxy source-IP allowlist; local setup alone cannot receive live payments.'));
             }
-            if(row){const actions=el('div',undefined,'actions');actions.append(button(row.is_active?'Disable':'Enable',()=>modal('Change payment availability','This changes whether future payments can use this adapter.',[reason()],d=>api('/gateways/'+provider,'PUT',{credentials:{},is_active:!row.is_active,reason:d.reason})),true));if(mpesaProvider(provider)&&row.is_active)actions.append(button('Check OAuth credentials',()=>checkConnection('/gateways/'+provider+'/test'),true));p.append(actions);}content.append(p);
+            if(row){const actions=el('div',undefined,'actions');actions.append(button(row.is_active?'Disable':'Enable',()=>modal(sms?'Change SMS delivery':'Change payment availability',sms?'This controls whether queued subscriber messages are submitted to Africa’s Talking. It does not delete queued or sent history.':'This changes whether future payments can use this adapter.',[reason()],d=>api('/gateways/'+provider,'PUT',{credentials:{},is_active:!row.is_active,reason:d.reason})),true));if(mpesaProvider(provider)&&row.is_active)actions.append(button('Check OAuth credentials',()=>checkConnection('/gateways/'+provider+'/test'),true));p.append(actions);}content.append(p);
         }return content;
     }
     function mpesaProvider(provider){return provider==='MPESA_DARAJA';}
@@ -292,7 +297,7 @@
             const selection = ++selectionVersion; subscriberId = select.value; details.replaceChildren(); if (!subscriberId) return;
             const chosen = subscriberId;
             try {
-                const [customer, invoices, receipts] = await Promise.all([api('/subscribers/' + chosen), api('/subscribers/' + chosen + '/invoices?limit=200'), api('/subscribers/' + chosen + '/receipts?limit=200')]);
+                const [customer, invoices, receipts, messages] = await Promise.all([api('/subscribers/' + chosen), api('/subscribers/' + chosen + '/invoices?limit=200'), api('/subscribers/' + chosen + '/receipts?limit=200'), api('/subscribers/' + chosen + '/notifications?limit=200')]);
                 if (currentEpoch !== epoch || selection !== selectionVersion) return;
                 const actions = el('div', undefined, 'actions');
                 actions.append(button('Issue invoice', () => {
@@ -337,6 +342,7 @@
                     }, true)); return group;
                 }]], invoices.invoices, 'No invoices yet. Issue the first invoice for this subscriber.'));
                 details.append(el('h3', 'Receipts (latest 200)'), table([['Reference', r => r.external_reference], ['Source', r => r.source], ['Received', r => money(r.amount_minor)], ['Available', r => money(r.unallocated_minor)], ['Date', r => date(r.created_at)], ['Status', r => r.receipt_reversed ? badge('REVERSED') : 'Active'], ['Action', r => r.receipt_reversed ? el('span', 'Reversed', 'muted') : button('Reverse', () => modal('Reverse receipt', 'Reverse only after reversing every allocation from this receipt. The compensating entry is appended; the receipt stays in history. Reason is audited.', [reason()], d => api('/billing-receipts/' + r.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse receipt', () => update()), true)]], receipts.receipts, 'No receipts recorded.'));
+                details.append(el('h3', 'Subscriber messages (latest 200)'), table([['Kind', r => badge(r.kind)], ['Recipient', r => r.recipient], ['Status', r => badge(r.status)], ['Attempts', r => r.attempts], ['Message', r => r.body], ['Queued', r => date(r.created_at)], ['Sent', r => r.sent_at ? date(r.sent_at) : '-'], ['Provider reference', r => r.provider_reference || '-']], messages.notifications, 'No invoice or reminder messages have been queued. Messages are queued only while this ISP has an active SMS gateway.'));
             } catch (err) { if (currentEpoch === epoch) notice(err.message, true); }
         };
         select.addEventListener('change', update); await update();
