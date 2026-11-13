@@ -1,6 +1,12 @@
 'use strict';
 const path = require('path');
 const { spawnSync } = require('child_process');
+
+// Set these before loading config/env: it snapshots process.env at require
+// time, and the local helper must bind to loopback and keep workers off.
+process.env.HOST = '127.0.0.1';
+process.env.RUN_WORKERS_EMBEDDED = 'false';
+
 const config = require('../config/env');
 const { inspectLocalServer } = require('./local-server-status');
 async function main() {
@@ -15,8 +21,6 @@ async function main() {
         if(!status.healthy)process.exitCode=1;
         return;
     }
-    process.env.HOST='127.0.0.1';
-    process.env.RUN_WORKERS_EMBEDDED='false';
     require('../server');
 }
 main().catch(err=>{console.error('[LOCAL] '+err.message);process.exitCode=1;});
