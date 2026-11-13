@@ -5,6 +5,7 @@ const { encryptSecret } = require('../utils/crypto');
 const { issueInvoiceWithClient } = require('../services/invoicing');
 const { listForSubscriber } = require('../services/subscriberNotifications');
 const { normalizeKenyanPhone } = require('../utils/phoneNormalizer');
+const { requireReason, requireConfirmation, audit: lifecycleAudit } = require('../utils/recordManagement');
 const logger = require('../utils/logger');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCESS_TYPES = ['HOTSPOT', 'PPPOE'];
@@ -107,7 +108,7 @@ async function createSubscriber(req, res) {
                 : { external_reference: external_reference.trim() });
             if (!onboarding) return { subscriber };
 
-            const plan = await client.query('SELECT id, plan_name, speed_limit_up_down, price_kes FROM pricing_plans WHERE id = $1 AND is_active = TRUE FOR SHARE', [onboarding.planId]);
+            const plan = await client.query('SELECT id, plan_name, speed_limit_up_down, price_kes FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [onboarding.planId]);
             if (!plan.rowCount) throw problem('An active plan is required.', 409);
             const serviceResult = await client.query(`INSERT INTO subscriber_services (subscriber_id, service_reference, access_type, plan_id)
                 VALUES ($1, $2, $3, $4) RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, created_at`,
@@ -193,18 +194,21 @@ async function listSubscribers(req, res) {
     const limit = Number(req.query.limit || 50);
     const offset = Number(req.query.offset || 0);
     if (!Number.isInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: 'Invalid pagination.' });
+    const includeArchived = req.query.include_archived === 'true';
     try {
-        const result = await query(`SELECT id, external_reference, display_name, phone, email, created_at
-            FROM subscribers ORDER BY created_at DESC, id LIMIT $1 OFFSET $2`, [limit, offset]);
+        const result = await query(`SELECT id, external_reference, display_name, phone, email, archived_at, created_at
+            FROM subscribers ${includeArchived ? '' : 'WHERE archived_at IS NULL'}
+            ORDER BY created_at DESC, id LIMIT $1 OFFSET $2`, [limit, offset]);
         return res.json({ subscribers: result.rows });
     } catch (err) { return error(res, err); }
 }
 async function getSubscriber(req, res) {
     if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
     try {
-        const subscriber = await query('SELECT id, external_reference, display_name, phone, email, created_at FROM subscribers WHERE id = $1', [req.params.id]);
+        const subscriber = await query('SELECT id, external_reference, display_name, phone, email, archived_at, created_at FROM subscribers WHERE id = $1', [req.params.id]);
         if (!subscriber.rowCount) return res.status(404).json({ error: 'Subscriber not found.' });
         const services = await query(`SELECT s.id, s.billing_account, s.service_reference, s.access_type, s.plan_id,
+                s.archived_at,
                 p.plan_name, p.price_kes, p.speed_limit_up_down, s.status, s.created_at,
                 c.username AS pppoe_username, COALESCE(b.enabled, FALSE) AS auto_billing,
                 COALESCE(b.applied_mode, 'UNKNOWN') AS access_mode,
@@ -240,9 +244,10 @@ async function createService(req, res) {
     }
     try {
         const service = await withTransaction(async client => {
-            const subscriber = await client.query('SELECT id FROM subscribers WHERE id = $1 FOR SHARE', [req.params.id]);
+            const subscriber = await client.query('SELECT id, archived_at FROM subscribers WHERE id = $1 FOR SHARE', [req.params.id]);
             if (!subscriber.rowCount) throw problem('Subscriber not found.', 404);
-            const plan = await client.query('SELECT id FROM pricing_plans WHERE id = $1 AND is_active = TRUE FOR SHARE', [plan_id]);
+            if (subscriber.rows[0].archived_at) throw problem('Restore the subscriber before adding a service.', 409);
+            const plan = await client.query('SELECT id FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [plan_id]);
             if (!plan.rowCount) throw problem('An active plan is required.', 409);
             const result = await client.query(`INSERT INTO subscriber_services (subscriber_id, service_reference, access_type, plan_id)
                 VALUES ($1, $2, $3, $4) RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, created_at`,
@@ -258,8 +263,9 @@ async function linkVoucher(req, res) {
     if (!uuid.test(req.params.id) || !uuid.test(voucher_id) || !text(reason, 1000) || reason.trim().length < 10) return res.status(400).json({ error: 'Valid service ID, voucher_id, and reason of 10–1000 characters required.' });
     try {
         const link = await withTransaction(async client => {
-            const service = await client.query('SELECT id, access_type, plan_id FROM subscriber_services WHERE id = $1 FOR SHARE', [req.params.id]);
+            const service = await client.query('SELECT id, access_type, plan_id, archived_at FROM subscriber_services WHERE id = $1 FOR SHARE', [req.params.id]);
             if (!service.rowCount) throw problem('Service not found.', 404);
+            if (service.rows[0].archived_at) throw problem('Restore the service before linking vouchers.', 409);
             if (service.rows[0].access_type !== 'HOTSPOT') throw problem('Only HOTSPOT services can link vouchers.', 409);
             const voucher = await client.query(`SELECT hu.id, hu.service_id, t.plan_id, t.status AS payment_status FROM hotspot_users hu
                 LEFT JOIN transactions t ON t.id = hu.transaction_id WHERE hu.id = $1 FOR UPDATE OF hu`, [voucher_id]);
@@ -278,9 +284,302 @@ async function linkVoucher(req, res) {
 async function listServiceVouchers(req, res) {
     if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid service ID.' });
     try {
-        const result = await query(`SELECT id, username, transaction_id, is_active, router_provisioned, expires_at, created_at
+        const result = await query(`SELECT id, username, transaction_id, is_active, router_provisioned, revoked_at, revoke_reason, expires_at, created_at
             FROM hotspot_users WHERE service_id = $1 ORDER BY created_at DESC LIMIT 100`, [req.params.id]);
         return res.json({ vouchers: result.rows });
     } catch (err) { return error(res, err); }
 }
-module.exports = { createSubscriber, listSubscribers, getSubscriber, notifications, createService, linkVoucher, listServiceVouchers };
+
+async function updateSubscriber(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
+    const body = req.body || {};
+    let reason;
+    const updates = {};
+    try {
+        reason = requireReason(body.reason);
+        if (body.display_name !== undefined) {
+            if (!text(body.display_name, 200)) throw problem('Display name is required.', 400);
+            updates.display_name = body.display_name.trim();
+        }
+        if (body.external_reference !== undefined) {
+            if (!text(body.external_reference, 100)) throw problem('Customer reference is required.', 400);
+            updates.external_reference = body.external_reference.trim();
+        }
+        if (body.phone !== undefined) {
+            try { updates.phone = normalizeKenyanPhone(body.phone); }
+            catch (_err) { throw problem('Invalid subscriber phone.', 400); }
+        }
+        if (body.email !== undefined) {
+            if (body.email === null || body.email === '') updates.email = null;
+            else if (typeof body.email !== 'string' || body.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) throw problem('Enter a valid email address or leave it blank.', 400);
+            else updates.email = body.email;
+        }
+        if (!Object.keys(updates).length) throw problem('Provide at least one contact field to update.', 400);
+    } catch (err) { return error(res, err); }
+    try {
+        const subscriber = await withTransaction(async client => {
+            const current = await client.query('SELECT id, archived_at FROM subscribers WHERE id = $1 FOR UPDATE', [req.params.id]);
+            if (!current.rowCount) throw problem('Subscriber not found.', 404);
+            if (current.rows[0].archived_at) throw problem('Restore this subscriber before editing it.', 409);
+            const fields = Object.keys(updates);
+            const values = fields.map(field => updates[field]);
+            values.push(req.params.id);
+            const result = await client.query(`UPDATE subscribers SET ${fields.map((field, index) => `${field} = $${index + 1}`).join(', ')}, updated_at = NOW()
+                WHERE id = $${values.length} RETURNING id, external_reference, display_name, phone, email, archived_at, created_at`, values);
+            await lifecycleAudit(client, req, 'UPDATE_SUBSCRIBER', 'subscribers', req.params.id, { fields, reason });
+            return result.rows[0];
+        });
+        return res.json({ subscriber });
+    } catch (err) { return error(res, err); }
+}
+
+async function deleteSubscriber(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
+    let reason;
+    try { reason = requireReason(req.body?.reason); } catch (err) { return error(res, err); }
+    try {
+        const result = await withTransaction(async client => {
+            const current = await client.query('SELECT id, external_reference, display_name, archived_at FROM subscribers WHERE id = $1 FOR UPDATE', [req.params.id]);
+            if (!current.rowCount) throw problem('Subscriber not found.', 404);
+            const subscriber = current.rows[0];
+            if (subscriber.archived_at) throw problem('This subscriber is already archived.', 409);
+            const typed = typeof req.body?.confirm === 'string' ? req.body.confirm.trim() : '';
+            if (!typed || (typed !== subscriber.external_reference.trim() && typed !== subscriber.display_name.trim())) {
+                throw problem('Type the customer reference or full name exactly to confirm.', 400);
+            }
+            const services = await client.query('SELECT id, archived_at FROM subscriber_services WHERE subscriber_id = $1', [req.params.id]);
+            if (services.rows.some(service => !service.archived_at)) throw problem('Archive every service before archiving this subscriber.', 409);
+            const receipts = await client.query('SELECT 1 FROM billing_receipts WHERE subscriber_id = $1 LIMIT 1', [req.params.id]);
+            const notifications = await client.query('SELECT 1 FROM subscriber_notifications WHERE subscriber_id = $1 LIMIT 1', [req.params.id]);
+            if (!services.rowCount && !receipts.rowCount && !notifications.rowCount) {
+                await client.query('DELETE FROM subscribers WHERE id = $1', [req.params.id]);
+                await lifecycleAudit(client, req, 'DELETE_SUBSCRIBER', 'subscribers', req.params.id, { reason, external_reference: subscriber.external_reference });
+                return { deleted: true, archived: false, id: req.params.id };
+            }
+            await client.query('UPDATE subscribers SET archived_at = NOW(), updated_at = NOW() WHERE id = $1', [req.params.id]);
+            await lifecycleAudit(client, req, 'ARCHIVE_SUBSCRIBER', 'subscribers', req.params.id, {
+                reason, services: services.rowCount, receipts: receipts.rowCount > 0, notifications: notifications.rowCount > 0,
+            });
+            return { deleted: false, archived: true, id: req.params.id };
+        });
+        return res.json(result);
+    } catch (err) { return error(res, err); }
+}
+
+async function restoreSubscriber(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
+    let reason;
+    try { reason = requireReason(req.body?.reason); } catch (err) { return error(res, err); }
+    try {
+        const subscriber = await withTransaction(async client => {
+            const current = await client.query('SELECT id, archived_at FROM subscribers WHERE id = $1 FOR UPDATE', [req.params.id]);
+            if (!current.rowCount) throw problem('Subscriber not found.', 404);
+            if (!current.rows[0].archived_at) throw problem('This subscriber is not archived.', 409);
+            const result = await client.query('UPDATE subscribers SET archived_at = NULL, updated_at = NOW() WHERE id = $1 RETURNING id, external_reference, display_name, phone, email, archived_at, created_at', [req.params.id]);
+            await lifecycleAudit(client, req, 'RESTORE_SUBSCRIBER', 'subscribers', req.params.id, { reason });
+            return result.rows[0];
+        });
+        return res.json({ subscriber });
+    } catch (err) { return error(res, err); }
+}
+
+async function updateService(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid service ID.' });
+    const body = req.body || {};
+    let reason;
+    const updates = {};
+    try {
+        reason = requireReason(body.reason);
+        if (body.service_reference !== undefined) {
+            if (!text(body.service_reference, 100)) throw problem('Service reference is required.', 400);
+            updates.service_reference = body.service_reference.trim();
+        }
+        if (body.plan_id !== undefined) {
+            if (!Number.isSafeInteger(body.plan_id) || body.plan_id < 1 || body.plan_id > 2147483647) throw problem('Choose a valid plan.', 400);
+            updates.plan_id = body.plan_id;
+        }
+        if (!Object.keys(updates).length) throw problem('Provide a service reference or plan to update.', 400);
+    } catch (err) { return error(res, err); }
+    try {
+        const service = await withTransaction(async client => {
+            const current = await client.query('SELECT id, service_reference, plan_id, archived_at FROM subscriber_services WHERE id = $1 FOR UPDATE', [req.params.id]);
+            if (!current.rowCount) throw problem('Service not found.', 404);
+            if (current.rows[0].archived_at) throw problem('Restore this service before editing it.', 409);
+            if (updates.plan_id !== undefined && updates.plan_id !== current.rows[0].plan_id) {
+                const plan = await client.query('SELECT id, speed_limit_up_down FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [updates.plan_id]);
+                if (!plan.rowCount) throw problem('Choose an active plan.', 409);
+                await client.query('UPDATE service_network_configs SET expected_rate = $1 WHERE service_id = $2', [plan.rows[0].speed_limit_up_down, req.params.id]);
+            }
+            const fields = Object.keys(updates);
+            const values = fields.map(field => updates[field]);
+            values.push(req.params.id);
+            const result = await client.query(`UPDATE subscriber_services SET ${fields.map((field, index) => `${field} = $${index + 1}`).join(', ')}
+                WHERE id = $${values.length} RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, archived_at, created_at`, values);
+            await lifecycleAudit(client, req, 'UPDATE_SERVICE', 'subscriber_services', req.params.id, {
+                fields, reason, previous_plan_id: current.rows[0].plan_id, plan_id: updates.plan_id,
+            });
+            return result.rows[0];
+        });
+        return res.json({ service });
+    } catch (err) { return error(res, err); }
+}
+
+async function deleteService(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid service ID.' });
+    let reason;
+    try { reason = requireReason(req.body?.reason); } catch (err) { return error(res, err); }
+    try {
+        const result = await withTransaction(async client => {
+            const current = await client.query(`SELECT s.id, s.service_reference, s.billing_account, s.status, s.archived_at,
+                    b.applied_mode, b.enabled AS billing_enabled
+                FROM subscriber_services s LEFT JOIN service_billing_policies b ON b.service_id = s.id
+                WHERE s.id = $1 FOR UPDATE OF s`, [req.params.id]);
+            if (!current.rowCount) throw problem('Service not found.', 404);
+            const service = current.rows[0];
+            if (service.archived_at) throw problem('This service is already archived.', 409);
+            const typed = typeof req.body?.confirm === 'string' ? req.body.confirm.trim() : '';
+            if (!typed || (typed !== service.service_reference.trim() && typed !== service.billing_account.trim())) {
+                throw problem('Type the service reference or permanent account exactly to confirm.', 400);
+            }
+            const pending = await client.query("SELECT 1 FROM service_network_jobs WHERE service_id = $1 AND status = 'PENDING' LIMIT 1", [req.params.id]);
+            if (pending.rowCount) throw problem('Wait for the pending router job before removing this service.', 409);
+            const history = await client.query(`SELECT
+                (SELECT COUNT(*) FROM billing_invoices WHERE service_id = $1)::int AS invoices,
+                (SELECT COUNT(*) FROM billing_dunning_notices WHERE service_id = $1)::int AS dunning,
+                (SELECT COUNT(*) FROM subscriber_notifications WHERE service_id = $1)::int AS notifications,
+                (SELECT COUNT(*) FROM service_network_jobs WHERE service_id = $1)::int AS jobs,
+                (SELECT COUNT(*) FROM hotspot_users WHERE service_id = $1)::int AS vouchers,
+                (SELECT COUNT(*) FROM transactions WHERE service_id = $1)::int AS transactions,
+                (SELECT COUNT(*) FROM radius_accounting_events WHERE service_id = $1)::int AS radius_events,
+                (SELECT COUNT(*) FROM radius_sessions WHERE service_id = $1)::int AS radius_sessions,
+                (SELECT COUNT(*) FROM radius_login_reservations WHERE service_id = $1)::int AS reservations,
+                (SELECT COUNT(*) FROM radius_fraud_alerts WHERE service_id = $1)::int AS fraud,
+                (SELECT COUNT(*) FROM radius_nas_events WHERE service_id = $1)::int AS nas_events`, [req.params.id]);
+            const counts = Object.fromEntries(Object.entries(history.rows[0] || {}).map(([key, value]) => [key, Number(value)]));
+            const used = Object.values(counts).some(value => value > 0);
+            if (!used && service.status === 'DRAFT') {
+                await client.query('DELETE FROM service_billing_policies WHERE service_id = $1', [req.params.id]);
+                await client.query('DELETE FROM service_network_configs WHERE service_id = $1', [req.params.id]);
+                await client.query('DELETE FROM subscriber_services WHERE id = $1', [req.params.id]);
+                await lifecycleAudit(client, req, 'DELETE_SERVICE', 'subscriber_services', req.params.id, {
+                    reason, service_reference: service.service_reference, billing_account: service.billing_account,
+                });
+                return { deleted: true, archived: false, id: req.params.id };
+            }
+            if (['RESTRICTED', 'DISCONNECTED'].includes(service.applied_mode)) {
+                throw problem('Restore paid access or manually suspend before archiving this service.', 409);
+            }
+            await client.query('UPDATE subscriber_services SET archived_at = NOW() WHERE id = $1', [req.params.id]);
+            await client.query('UPDATE service_billing_policies SET enabled = FALSE, updated_at = NOW() WHERE service_id = $1', [req.params.id]);
+            await lifecycleAudit(client, req, 'ARCHIVE_SERVICE', 'subscriber_services', req.params.id, {
+                reason, service_reference: service.service_reference, billing_account: service.billing_account,
+                billing_disabled: Boolean(service.billing_enabled), history: counts,
+            });
+            return { deleted: false, archived: true, id: req.params.id };
+        });
+        return res.json(result);
+    } catch (err) { return error(res, err); }
+}
+
+async function restoreService(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid service ID.' });
+    let reason;
+    try { reason = requireReason(req.body?.reason); } catch (err) { return error(res, err); }
+    try {
+        const service = await withTransaction(async client => {
+            const current = await client.query(`SELECT s.id, s.archived_at, sub.archived_at AS subscriber_archived
+                FROM subscriber_services s JOIN subscribers sub ON sub.id = s.subscriber_id
+                WHERE s.id = $1 FOR UPDATE OF s`, [req.params.id]);
+            if (!current.rowCount) throw problem('Service not found.', 404);
+            if (!current.rows[0].archived_at) throw problem('This service is not archived.', 409);
+            if (current.rows[0].subscriber_archived) throw problem('Restore the subscriber before restoring this service.', 409);
+            const result = await client.query(`UPDATE subscriber_services SET archived_at = NULL WHERE id = $1
+                RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, archived_at, created_at`, [req.params.id]);
+            await lifecycleAudit(client, req, 'RESTORE_SERVICE', 'subscriber_services', req.params.id, { reason });
+            return result.rows[0];
+        });
+        return res.json({ service });
+    } catch (err) { return error(res, err); }
+}
+
+async function revokeVoucher(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid voucher ID.' });
+    let reason;
+    try { reason = requireReason(req.body?.reason); } catch (err) { return error(res, err); }
+    try {
+        const result = await withTransaction(async client => {
+            const current = await client.query('SELECT id, username, is_active, router_provisioned, revoked_at FROM hotspot_users WHERE id = $1 FOR UPDATE', [req.params.id]);
+            if (!current.rowCount) throw problem('Voucher not found.', 404);
+            const voucher = current.rows[0];
+            if (voucher.revoked_at) throw problem('This voucher is already revoked.', 409);
+            requireConfirmation(req.body?.confirm, voucher.username);
+            await client.query(`UPDATE hotspot_users SET is_active = FALSE, disabled_at = NOW(), revoked_at = NOW(),
+                revoke_reason = $1, updated_at = NOW() WHERE id = $2`, [reason, req.params.id]);
+            let queued = false;
+            if (voucher.router_provisioned) {
+                const pending = await client.query(`SELECT 1 FROM provisioning_queue
+                    WHERE hotspot_user_id = $1 AND operation = 'DELETE' AND status IN ('PENDING', 'PROCESSING') LIMIT 1`, [req.params.id]);
+                if (!pending.rowCount) {
+                    await client.query(`INSERT INTO provisioning_queue (hotspot_user_id, operation, status, max_attempts)
+                        VALUES ($1, 'DELETE', 'PENDING', 8)`, [req.params.id]);
+                    queued = true;
+                }
+            }
+            await lifecycleAudit(client, req, 'REVOKE_VOUCHER', 'hotspot_users', req.params.id, {
+                reason, router_cleanup_queued: queued,
+            });
+            return { revoked: true, router_cleanup_queued: queued, id: req.params.id };
+        });
+        return res.json(result);
+    } catch (err) { return error(res, err); }
+}
+
+async function cancelNotification(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid notification ID.' });
+    let reason;
+    try { reason = requireReason(req.body?.reason); } catch (err) { return error(res, err); }
+    try {
+        const result = await withTransaction(async client => {
+            const current = await client.query('SELECT id, recipient, status FROM subscriber_notifications WHERE id = $1 FOR UPDATE', [req.params.id]);
+            if (!current.rowCount) throw problem('Notification not found.', 404);
+            const notification = current.rows[0];
+            requireConfirmation(req.body?.confirm, notification.recipient);
+            if (notification.status === 'PROCESSING') throw problem('This message is already with the SMS worker. Wait for its result instead.', 409);
+            if (notification.status !== 'QUEUED') throw problem('Only a queued message can be cancelled.', 409);
+            await client.query(`UPDATE subscriber_notifications SET status = 'CANCELLED', cancelled_at = NOW(), cancel_reason = $1
+                WHERE id = $2`, [reason, req.params.id]);
+            await lifecycleAudit(client, req, 'CANCEL_SUBSCRIBER_NOTIFICATION', 'subscriber_notifications', req.params.id, { reason });
+            return { cancelled: true, id: req.params.id };
+        });
+        return res.json(result);
+    } catch (err) { return error(res, err); }
+}
+
+async function deleteNotification(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid notification ID.' });
+    let reason;
+    try { reason = requireReason(req.body?.reason); } catch (err) { return error(res, err); }
+    try {
+        const result = await withTransaction(async client => {
+            const current = await client.query('SELECT id, recipient, status, kind FROM subscriber_notifications WHERE id = $1 FOR UPDATE', [req.params.id]);
+            if (!current.rowCount) throw problem('Notification not found.', 404);
+            const notification = current.rows[0];
+            requireConfirmation(req.body?.confirm, notification.recipient);
+            if (!['SENT', 'FAILED', 'CANCELLED'].includes(notification.status)) {
+                throw problem('Cancel a queued message first. Processing messages cannot be removed.', 409);
+            }
+            await client.query('DELETE FROM subscriber_notifications WHERE id = $1', [req.params.id]);
+            await lifecycleAudit(client, req, 'DELETE_SUBSCRIBER_NOTIFICATION', 'subscriber_notifications', req.params.id, {
+                reason, kind: notification.kind, status: notification.status,
+            });
+            return { deleted: true, id: req.params.id };
+        });
+        return res.json(result);
+    } catch (err) { return error(res, err); }
+}
+
+module.exports = {
+    createSubscriber, listSubscribers, getSubscriber, notifications, createService, linkVoucher, listServiceVouchers,
+    updateSubscriber, deleteSubscriber, restoreSubscriber, updateService, deleteService, restoreService,
+    revokeVoucher, cancelNotification, deleteNotification,
+};

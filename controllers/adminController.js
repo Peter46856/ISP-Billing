@@ -6,9 +6,10 @@
  * Every mutating action is written to admin_audit_log.
  */
 
-const { query } = require('../db');
+const { query, withTransaction } = require('../db');
 const { authenticateAdmin } = require('../middleware/auth');
 const { encryptSecret } = require('../utils/crypto');
+const { requireReason, requireConfirmation, audit: lifecycleAudit } = require('../utils/recordManagement');
 const logger = require('../utils/logger');
 
 async function writeAuditLog(req, action, resourceType, resourceId, details) {
@@ -127,7 +128,8 @@ async function upsertGateway(req, res) {
  */
 async function listAllPlans(req, res) {
     try {
-        const result = await query(`SELECT * FROM pricing_plans ORDER BY price_kes ASC`);
+        const includeArchived = req.query.include_archived === 'true';
+        const result = await query(`SELECT * FROM pricing_plans ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY price_kes ASC`);
         return res.status(200).json({ plans: result.rows });
     } catch (err) {
         logger.error({ err }, '[ADMIN] Failed to list plans');
@@ -166,45 +168,117 @@ async function createPlan(req, res) {
 
 /**
  * PATCH /api/admin/plans/:id
+ * Plan edits never change issued invoices or vouchers already purchased.
  */
 async function updatePlan(req, res) {
+    const id = Number(req.params.id);
+    const fields = req.body || {};
+    let reason;
     try {
-        const { id } = req.params;
-        const fields = req.body || {};
-        const allowedFields = ['plan_name', 'price_kes', 'speed_limit_up_down', 'session_duration_mins', 'data_cap_bytes', 'is_active'];
-
-        const setClauses = [];
-        const values = [];
-        let paramIndex = 1;
-
-        for (const field of allowedFields) {
-            if (fields[field] !== undefined) {
-                setClauses.push(`${field} = $${paramIndex}`);
-                values.push(fields[field]);
-                paramIndex += 1;
-            }
+        reason = requireReason(fields.reason);
+        if (!Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error('Invalid plan ID.'), { status: 400 });
+        const updates = {};
+        if (fields.plan_name !== undefined) {
+            if (typeof fields.plan_name !== 'string' || !fields.plan_name.trim() || fields.plan_name.length > 100) throw Object.assign(new Error('Enter a plan name of at most 100 characters.'), { status: 400 });
+            updates.plan_name = fields.plan_name.trim();
         }
-
-        if (setClauses.length === 0) {
-            return res.status(400).json({ error: 'No valid fields provided to update.' });
+        if (fields.price_kes !== undefined) {
+            const price = Number(fields.price_kes);
+            if (!Number.isFinite(price) || price < 0 || price > 99999999.99) throw Object.assign(new Error('Price must be between 0 and 99,999,999.99 KES.'), { status: 400 });
+            updates.price_kes = price;
         }
-
-        values.push(id);
-        const result = await query(
-            `UPDATE pricing_plans SET ${setClauses.join(', ')} WHERE id = $${paramIndex} RETURNING *`,
-            values
-        );
-
-        if (result.rowCount === 0) {
-            return res.status(404).json({ error: 'Plan not found.' });
+        if (fields.speed_limit_up_down !== undefined) {
+            if (typeof fields.speed_limit_up_down !== 'string' || !/^\d+[kKmMgG]?\/\d+[kKmMgG]?$/.test(fields.speed_limit_up_down)) throw Object.assign(new Error('Use an upload/download rate such as 5M/10M.'), { status: 400 });
+            updates.speed_limit_up_down = fields.speed_limit_up_down;
         }
-
-        await writeAuditLog(req, 'UPDATE_PLAN', 'pricing_plans', id, fields);
-
-        return res.status(200).json({ plan: result.rows[0] });
+        if (fields.session_duration_mins !== undefined) {
+            if (!Number.isSafeInteger(fields.session_duration_mins) || fields.session_duration_mins < 1) throw Object.assign(new Error('Session duration must be a positive whole number of minutes.'), { status: 400 });
+            updates.session_duration_mins = fields.session_duration_mins;
+        }
+        if (fields.data_cap_bytes !== undefined) {
+            if (fields.data_cap_bytes === null || fields.data_cap_bytes === '') updates.data_cap_bytes = null;
+            else if (!Number.isSafeInteger(fields.data_cap_bytes) || fields.data_cap_bytes < 0) throw Object.assign(new Error('Data cap must be a non-negative whole number of bytes, or blank.'), { status: 400 });
+            else updates.data_cap_bytes = fields.data_cap_bytes;
+        }
+        if (fields.is_active !== undefined) {
+            if (typeof fields.is_active !== 'boolean') throw Object.assign(new Error('is_active must be a boolean.'), { status: 400 });
+            updates.is_active = fields.is_active;
+        }
+        if (!Object.keys(updates).length) throw Object.assign(new Error('No valid fields provided to update.'), { status: 400 });
+        const plan = await withTransaction(async client => {
+            const current = await client.query('SELECT id, archived_at FROM pricing_plans WHERE id = $1 FOR UPDATE', [id]);
+            if (!current.rowCount) throw Object.assign(new Error('Plan not found.'), { status: 404 });
+            if (current.rows[0].archived_at) throw Object.assign(new Error('Restore this plan before editing it.'), { status: 409 });
+            const names = Object.keys(updates);
+            const values = names.map(field => updates[field]);
+            values.push(id);
+            const result = await client.query(`UPDATE pricing_plans SET ${names.map((field, index) => `${field} = $${index + 1}`).join(', ')}, updated_at = NOW()
+                WHERE id = $${values.length} RETURNING *`, values);
+            await lifecycleAudit(client, req, 'UPDATE_PLAN', 'pricing_plans', id, { fields: names, reason });
+            return result.rows[0];
+        });
+        return res.status(200).json({ plan });
     } catch (err) {
-        logger.error({ err }, '[ADMIN] Failed to update plan');
-        return res.status(500).json({ error: 'Could not update plan.' });
+        logger.error({ code: err.code || 'PLAN_UPDATE' }, '[ADMIN] Failed to update plan');
+        if (err.code === '23505') return res.status(409).json({ error: 'A plan with that name already exists.' });
+        return res.status(err.status || 500).json({ error: err.status ? err.message : 'Could not update plan.' });
+    }
+}
+
+async function deletePlan(req, res) {
+    const id = Number(req.params.id);
+    let reason;
+    try {
+        reason = requireReason(req.body?.reason);
+        if (!Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error('Invalid plan ID.'), { status: 400 });
+    } catch (err) { return res.status(err.status || 400).json({ error: err.message }); }
+    try {
+        const result = await withTransaction(async client => {
+            const current = await client.query('SELECT id, plan_name, archived_at FROM pricing_plans WHERE id = $1 FOR UPDATE', [id]);
+            if (!current.rowCount) throw Object.assign(new Error('Plan not found.'), { status: 404 });
+            const plan = current.rows[0];
+            if (plan.archived_at) throw Object.assign(new Error('This plan is already archived.'), { status: 409 });
+            requireConfirmation(req.body?.confirm, plan.plan_name);
+            const usage = await client.query(`SELECT
+                (SELECT COUNT(*) FROM subscriber_services WHERE plan_id = $1)::int AS services,
+                (SELECT COUNT(*) FROM transactions WHERE plan_id = $1)::int AS transactions`, [id]);
+            const counts = { services: Number(usage.rows[0].services), transactions: Number(usage.rows[0].transactions) };
+            if (counts.services || counts.transactions) {
+                await client.query('UPDATE pricing_plans SET is_active = FALSE, archived_at = NOW(), updated_at = NOW() WHERE id = $1', [id]);
+                await lifecycleAudit(client, req, 'ARCHIVE_PLAN', 'pricing_plans', id, { reason, plan_name: plan.plan_name, usage: counts });
+                return { deleted: false, archived: true, id };
+            }
+            await client.query('DELETE FROM pricing_plans WHERE id = $1', [id]);
+            await lifecycleAudit(client, req, 'DELETE_PLAN', 'pricing_plans', id, { reason, plan_name: plan.plan_name });
+            return { deleted: true, archived: false, id };
+        });
+        return res.json(result);
+    } catch (err) {
+        logger.error({ code: err.code || 'PLAN_DELETE' }, '[ADMIN] Failed to delete plan');
+        return res.status(err.status || 500).json({ error: err.status ? err.message : 'Could not remove plan.' });
+    }
+}
+
+async function restorePlan(req, res) {
+    const id = Number(req.params.id);
+    let reason;
+    try {
+        reason = requireReason(req.body?.reason);
+        if (!Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error('Invalid plan ID.'), { status: 400 });
+    } catch (err) { return res.status(err.status || 400).json({ error: err.message }); }
+    try {
+        const plan = await withTransaction(async client => {
+            const current = await client.query('SELECT id, archived_at FROM pricing_plans WHERE id = $1 FOR UPDATE', [id]);
+            if (!current.rowCount) throw Object.assign(new Error('Plan not found.'), { status: 404 });
+            if (!current.rows[0].archived_at) throw Object.assign(new Error('This plan is not archived.'), { status: 409 });
+            const result = await client.query('UPDATE pricing_plans SET archived_at = NULL, is_active = TRUE, updated_at = NOW() WHERE id = $1 RETURNING *', [id]);
+            await lifecycleAudit(client, req, 'RESTORE_PLAN', 'pricing_plans', id, { reason });
+            return result.rows[0];
+        });
+        return res.json({ plan });
+    } catch (err) {
+        logger.error({ code: err.code || 'PLAN_RESTORE' }, '[ADMIN] Failed to restore plan');
+        return res.status(err.status || 500).json({ error: err.status ? err.message : 'Could not restore plan.' });
     }
 }
 
@@ -286,6 +360,8 @@ module.exports = {
     listAllPlans,
     createPlan,
     updatePlan,
+    deletePlan,
+    restorePlan,
     listTransactions,
     listProvisioningQueue,
 };

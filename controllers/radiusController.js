@@ -19,7 +19,7 @@ async function authorize(req, res) {
             JOIN network_access_servers n ON n.id = c.nas_id
             LEFT JOIN service_billing_policies b ON b.service_id=s.id
             WHERE c.username = $1 AND n.radius_source_ip = $2::inet AND n.radius_enabled = TRUE
-                AND c.auth_mode = 'RADIUS' AND n.radius_accounting_state <> 'OFF' AND s.access_type = 'PPPOE' AND s.status = 'ACTIVE' AND NOT COALESCE(b.enabled AND b.manual_hold,FALSE)`, [username, nas_ip]);
+                AND c.auth_mode = 'RADIUS' AND n.radius_accounting_state <> 'OFF' AND s.access_type = 'PPPOE' AND s.status = 'ACTIVE' AND s.archived_at IS NULL AND NOT COALESCE(b.enabled AND b.manual_hold,FALSE)`, [username, nas_ip]);
         if (result.rowCount !== 1) return res.status(403).end();
         const row = result.rows[0];
         const attr = (type, value) => ({ type, value: [value], op: ':=', do_xlat: false });

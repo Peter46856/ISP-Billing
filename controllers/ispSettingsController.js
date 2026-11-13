@@ -2,6 +2,7 @@
 const axios=require('axios');
 const {query,withTransaction}=require('../db');
 const {encryptSecret,decryptSecret}=require('../utils/crypto');
+const {requireReason,requireConfirmation,audit:lifecycleAudit}=require('../utils/recordManagement');
 const {currentTenant}=require('../utils/tenantContext');
 const logger=require('../utils/logger');
 const secretKeys=['consumer_secret','passkey','webhook_secret','router_pass','api_key'];
@@ -67,8 +68,22 @@ async function saveGateway(req,res){
         });return res.json({gateway:safeGateway(row)});
     }catch(err){return fail(res,err);}
 }
-async function updateRouter(req,res){
-    const {name,host:address,port,api_username,password='',reason:why}=req.body||{};
+async function deleteGateway(req,res){
+    const provider=req.params.providerName;
+    if(!fields[provider])return res.status(400).json({error:'Unsupported provider.'});
+    try{
+        const reason=requireReason(req.body?.reason);requireConfirmation(req.body?.confirm,provider);
+        const deleted=await withTransaction(async client=>{
+            const existing=(await client.query('SELECT id FROM gateways_config WHERE provider_name=$1 FOR UPDATE',[provider])).rows[0];
+            if(!existing)throw problem('This gateway is not configured.',404);
+            await client.query('DELETE FROM gateways_config WHERE id=$1',[existing.id]);
+            await lifecycleAudit(client,req,'DELETE_GATEWAY_SETTINGS','gateways_config',existing.id,{provider,reason});
+            return {deleted:true,provider};
+        });
+        return res.json(deleted);
+    }catch(err){return fail(res,err);}
+}
+async function updateRouter(req,res){    const {name,host:address,port,api_username,password='',reason:why}=req.body||{};
     if(!validId(req.params.id)||!text(name,100)||!host(address)||!Number.isInteger(port)||port<1||port>65535||!text(api_username,100)||typeof password!=='string'||password.length>512||!reason(why))return res.status(400).json({error:'Valid router settings and reason required. Leave password blank to keep it.'});
     try{const router=await withTransaction(async client=>{
         const current=(await client.query('SELECT * FROM network_access_servers WHERE id=$1 FOR UPDATE',[req.params.id])).rows[0];if(!current)throw problem('Router not found.',404);
@@ -105,4 +120,4 @@ async function testMpesa(req,res){
     try{await withTransaction(client=>audit(client,req,'TEST_MPESA_CREDENTIALS','MPESA_DARAJA',{reachable}));return res.json({reachable,...(!reachable?{error:'M-Pesa OAuth check failed. Verify this ISP consumer key, secret and environment.'}:{})});}catch(err){return fail(res,err);}
 }
 async function setupStatus(_req,res){try{const [routers,plans,gateways]=await Promise.all([query('SELECT COUNT(*)::int AS count FROM network_access_servers'),query('SELECT COUNT(*)::int AS count FROM pricing_plans WHERE is_active=TRUE'),query('SELECT provider_name FROM gateways_config WHERE is_active=TRUE')]);return res.json({routers:routers.rows[0].count,active_plans:plans.rows[0].count,active_gateways:gateways.rows.map(g=>g.provider_name),embedded_workers:process.env.RUN_WORKERS_EMBEDDED!=='false'});}catch(err){return fail(res,err);}}
-module.exports={listGateways,saveGateway,updateRouter,useHotspotRouter,testRouter,testMpesa,setupStatus};
+module.exports={listGateways,saveGateway,deleteGateway,updateRouter,useHotspotRouter,testRouter,testMpesa,setupStatus};

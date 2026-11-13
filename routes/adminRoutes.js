@@ -7,6 +7,8 @@ const {
     listAllPlans,
     createPlan,
     updatePlan,
+    deletePlan,
+    restorePlan,
     listTransactions,
     listProvisioningQueue,
 } = require('../controllers/adminController');
@@ -40,8 +42,9 @@ router.post('/password', require('../controllers/accountController').changePassw
 router.get('/me', (req, res) => res.json({ user: req.admin, tenant: req.tenant ? { id: req.tenant.id, name: req.tenant.name, slug: req.tenant.slug } : null }));
 router.get('/platform-subscription',async(req,res)=>{try{return res.json(await require('../services/platformBilling').tenantSummary(req.admin.tenant_id));}catch(_err){return res.status(503).json({error:'Could not load platform subscription.'});}});
 router.post('/platform-subscription/payment-intents',paymentInitiationLimiter,async(req,res)=>{try{return res.status(202).json(await require('../services/platformPayments').initiate(req.admin.tenant_id,req.body?.phone));}catch(err){return res.status(err.status||503).json({error:err.status?err.message:'Could not start platform payment.'});}});
-router.get('/acs/devices',async(req,res)=>{try{return res.json({devices:await require('../services/genieAcs').listDevices(req.admin.tenant_id)});}catch(_err){return res.status(503).json({error:'Could not load CPE devices.'});}});
+router.get('/acs/devices',async(req,res)=>{try{return res.json({devices:await require('../services/genieAcs').listDevices(req.admin.tenant_id,req.query.include_archived==='true')});}catch(_err){return res.status(503).json({error:'Could not load CPE devices.'});}});
 router.post('/acs/devices/:id/actions',async(req,res)=>{try{return res.status(202).json(await require('../services/genieAcs').requestAction(req.params.id,req.admin.tenant_id,req.body?.action,req.body?.reason,req.admin.uid));}catch(err){return res.status(err.status||503).json({error:err.status?err.message:'Could not queue CPE action.'});}});
+router.delete('/acs/devices/:id',async(req,res)=>{try{return res.json(await require('../services/genieAcs').unassignDevice(req.params.id,req.admin.tenant_id,req.body?.reason,req.body?.confirm,req.admin.uid));}catch(err){return res.status(err.status||503).json({error:err.status?err.message:'Could not remove CPE mapping.'});}});
 
 router.post('/billing-receipts', invoices.receipt);
 router.get('/subscribers/:id/receipts', invoices.receipts);
@@ -56,6 +59,7 @@ router.get('/subscribers/:id/invoices', invoices.list);
 router.get('/paybill-payments',require('../controllers/paybillController').list);
 router.post('/paybill-payments/:id/match',async(req,res)=>{try{return res.json({payment:await require('../services/c2bPayments').matchPayment(req.params.id,req.body,req.admin.sub)});}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Payment matching failed.'});}});
 router.put('/services/:id/billing-policy',async(req,res)=>{try{return res.json(await require('../services/serviceBilling').savePolicy(req.params.id,req.body,req.admin.sub));}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Billing policy update failed.'});}});
+router.delete('/services/:id/billing-policy',async(req,res)=>{try{return res.json(await require('../services/serviceBilling').deletePolicy(req.params.id,req.body,req.admin.sub));}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Billing policy reset failed.'});}});
 router.put('/services/:id/restrictions',async(req,res)=>{try{return res.json(await require('../services/serviceBilling').setServiceRestriction(req.params.id,req.body,req.admin.sub));}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Service restriction update failed.'});}});
 router.get('/services/:id/billing-policy',async(req,res)=>{try{if(!/^[a-f0-9-]{36}$/i.test(req.params.id))return res.status(400).json({error:'Invalid service ID.'});return res.json({policy:(await require('../db').query('SELECT * FROM service_billing_policies WHERE service_id=$1',[req.params.id])).rows[0]||null});}catch(_err){return res.status(503).json({error:'Could not load billing policy.'});}});
 router.get('/setup-status', settings.setupStatus);
@@ -72,26 +76,42 @@ router.put('/services/:id/radius-policy', radiusRecovery.setPolicy);
 router.get('/services/:id/login-reservations', radiusRecovery.listReservations);
 router.post('/radius-sessions/:id/close-stale', radiusRecovery.closeStaleSession);
 router.get('/routers', network.listNas);
+router.delete('/routers/:id', network.deleteNas);
+router.post('/routers/:id/restore', network.restoreNas);
 router.get('/routers/:id/setup.rsc', network.downloadSetupScript);
 router.get('/routers/:id/radius-events', radiusRecovery.listNasEvents);
 router.post('/services/:id/network', network.configureService);
+router.patch('/services/:id/network', network.updateServiceNetwork);
+router.delete('/services/:id/network', network.deleteServiceNetwork);
 router.get('/services/:id/network', network.getServiceNetwork);
 router.post('/services/:id/network-state', network.requestServiceState);
 
 router.post('/subscribers', subscribers.createSubscriber);
 router.get('/subscribers', subscribers.listSubscribers);
 router.get('/subscribers/:id', subscribers.getSubscriber);
+router.patch('/subscribers/:id', subscribers.updateSubscriber);
+router.delete('/subscribers/:id', subscribers.deleteSubscriber);
+router.post('/subscribers/:id/restore', subscribers.restoreSubscriber);
 router.get('/subscribers/:id/notifications', subscribers.notifications);
 router.post('/subscribers/:id/services', subscribers.createService);
+router.patch('/services/:id', subscribers.updateService);
+router.delete('/services/:id', subscribers.deleteService);
+router.post('/services/:id/restore', subscribers.restoreService);
 router.post('/services/:id/vouchers', subscribers.linkVoucher);
 router.get('/services/:id/vouchers', subscribers.listServiceVouchers);
+router.post('/vouchers/:id/revoke', subscribers.revokeVoucher);
+router.post('/notifications/:id/cancel', subscribers.cancelNotification);
+router.delete('/notifications/:id', subscribers.deleteNotification);
 
 router.get('/gateways', settings.listGateways);
 router.put('/gateways/:providerName', settings.saveGateway);
+router.delete('/gateways/:providerName', settings.deleteGateway);
 
 router.get('/plans', listAllPlans);
 router.post('/plans', createPlan);
 router.patch('/plans/:id', updatePlan);
+router.delete('/plans/:id', deletePlan);
+router.post('/plans/:id/restore', restorePlan);
 
 router.get('/payment-events', listPaymentEvents);
 router.post('/payment-events/:id/resolve', resolvePaymentEvent);

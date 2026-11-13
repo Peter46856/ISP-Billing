@@ -4,7 +4,7 @@ const axios = require('axios');
 const { registryQuery, registryTransaction } = require('../db');
 const { encryptSecret, decryptSecret } = require('../utils/crypto');
 
-const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9-]{36}$/i.test(value);
+const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
 const problem = (message, status = 400) => Object.assign(new Error(message), { status });
 function safeBaseUrl(value) {
     let url; try { url = new URL(value); } catch (_err) { throw problem('ACS NBI URL must be a valid HTTPS URL.'); }
@@ -56,9 +56,13 @@ async function fetchDevice(acsDeviceId) {
         return { acs_device_id: acsDeviceId.trim(), manufacturer: value(device, ['DeviceID.Manufacturer', 'InternetGatewayDevice.DeviceInfo.Manufacturer']), model: value(device, ['DeviceID.ProductClass', 'InternetGatewayDevice.DeviceInfo.ModelName']), serial_number: value(device, ['DeviceID.SerialNumber', 'InternetGatewayDevice.DeviceInfo.SerialNumber']), last_inform: device._lastInform || null };
     } catch (err) { if (err.status) throw err; throw problem('Could not read this device from GenieACS.', 503); }
 }
-async function listDevices(tenantId = null) {
-    const rows = (await registryQuery(`SELECT d.id,d.tenant_id,t.name AS tenant_name,d.service_id,d.acs_device_id,d.label,d.manufacturer,d.model,d.serial_number,d.last_inform,d.assigned_at
-      FROM platform.acs_devices d JOIN platform.tenants t ON t.id=d.tenant_id ${tenantId ? 'WHERE d.tenant_id=$1' : ''} ORDER BY d.assigned_at DESC`, tenantId ? [tenantId] : [])).rows;
+async function listDevices(tenantId = null, includeArchived = false) {
+    const filters = [];
+    const values = [];
+    if (tenantId) { values.push(tenantId); filters.push(`d.tenant_id=$${values.length}`); }
+    if (!includeArchived) filters.push('d.archived_at IS NULL');
+    const rows = (await registryQuery(`SELECT d.id,d.tenant_id,t.name AS tenant_name,d.service_id,d.acs_device_id,d.label,d.manufacturer,d.model,d.serial_number,d.last_inform,d.assigned_at,d.archived_at
+      FROM platform.acs_devices d JOIN platform.tenants t ON t.id=d.tenant_id ${filters.length ? 'WHERE ' + filters.join(' AND ') : ''} ORDER BY d.assigned_at DESC`, values)).rows;
     return rows;
 }
 async function assignDevice(body, actor) {
@@ -85,7 +89,7 @@ async function servicesForTenant(tenantId) {
 }
 async function requestAction(deviceId, tenantId, action, reason, actor) {
     if (!uuid(deviceId) || !['REFRESH', 'REBOOT'].includes(action) || typeof reason !== 'string' || reason.trim().length < 10 || reason.length > 1000) throw problem('Choose a supported CPE action and give a reason of at least 10 characters.');
-    const device = (await registryQuery(`SELECT * FROM platform.acs_devices WHERE id=$1 ${tenantId ? 'AND tenant_id=$2' : ''}`, tenantId ? [deviceId, tenantId] : [deviceId])).rows[0];
+    const device = (await registryQuery(`SELECT * FROM platform.acs_devices WHERE id=$1 AND archived_at IS NULL ${tenantId ? 'AND tenant_id=$2' : ''}`, tenantId ? [deviceId, tenantId] : [deviceId])).rows[0];
     if (!device) throw problem('CPE is not available to this ISP.', 404);
     const log = await registryTransaction(async db => {
         const result = await db.query(`INSERT INTO platform.acs_actions(device_id,tenant_id,requested_by,action,reason,status) VALUES($1,$2,$3,$4,$5,'QUEUED') RETURNING id`, [device.id, device.tenant_id, actor, action, reason.trim()]);
@@ -103,4 +107,25 @@ async function requestAction(deviceId, tenantId, action, reason, actor) {
     }
 }
 
-module.exports = { safeConnection, getConnection, saveConnection, testConnection, listDevices, assignDevice, servicesForTenant, requestAction };
+async function unassignDevice(deviceId, tenantId, reason, confirm, actor) {
+    if (!uuid(deviceId) || typeof reason !== 'string' || reason.trim().length < 10 || reason.length > 1000) throw problem('Choose a CPE and give a reason of at least 10 characters.');
+    return registryTransaction(async db => {
+        const device = (await db.query(`SELECT * FROM platform.acs_devices WHERE id=$1 ${tenantId ? 'AND tenant_id=$2' : ''} FOR UPDATE`, tenantId ? [deviceId, tenantId] : [deviceId])).rows[0];
+        if (!device) throw problem('CPE is not available to this ISP.', 404);
+        if (device.archived_at) throw problem('This CPE mapping is already archived.', 409);
+        if (typeof confirm !== 'string' || !confirm.trim() || (confirm.trim() !== device.label.trim() && confirm.trim() !== device.acs_device_id.trim())) {
+            throw problem('Type the CPE label or ACS device ID exactly to confirm.', 400);
+        }
+        const history = await db.query('SELECT 1 FROM platform.acs_actions WHERE device_id=$1 LIMIT 1', [device.id]);
+        if (history.rowCount) {
+            await db.query('UPDATE platform.acs_devices SET archived_at=NOW() WHERE id=$1', [device.id]);
+            await db.query(`INSERT INTO platform.audit_log(actor_id,action,resource_id,details) VALUES($1,'ARCHIVE_ACS_DEVICE',$2,$3)`, [actor, device.id, JSON.stringify({ tenant_id: device.tenant_id, service_id: device.service_id, reason: reason.trim() })]);
+            return { deleted: false, archived: true, id: device.id };
+        }
+        await db.query('DELETE FROM platform.acs_devices WHERE id=$1', [device.id]);
+        await db.query(`INSERT INTO platform.audit_log(actor_id,action,resource_id,details) VALUES($1,'DELETE_ACS_DEVICE',$2,$3)`, [actor, device.id, JSON.stringify({ tenant_id: device.tenant_id, service_id: device.service_id, label: device.label, reason: reason.trim() })]);
+        return { deleted: true, archived: false, id: device.id };
+    });
+}
+
+module.exports = { safeConnection, getConnection, saveConnection, testConnection, listDevices, assignDevice, unassignDevice, servicesForTenant, requestAction };

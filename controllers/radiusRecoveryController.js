@@ -13,9 +13,10 @@ async function setPolicy(req, res) {
     if (!uuid.test(req.params.id) || !Number.isInteger(max_sessions) || max_sessions < 1 || max_sessions > 16 || !reasonValid(reason)) return res.status(400).json({ error: 'Service ID, max_sessions 1-16 and reason (10-1000 characters) required.' });
     try {
         await withTransaction(async client => {
-            const service = await client.query(`SELECT c.service_id, c.max_sessions FROM service_network_configs c JOIN subscriber_services s ON s.id = c.service_id
+            const service = await client.query(`SELECT c.service_id, c.max_sessions, s.archived_at FROM service_network_configs c JOIN subscriber_services s ON s.id = c.service_id
                 WHERE c.service_id = $1 AND c.auth_mode = 'RADIUS' FOR UPDATE OF s`, [req.params.id]);
             if (!service.rowCount) throw problem('RADIUS service not found.', 404);
+            if (service.rows[0].archived_at) throw problem('Restore the service before changing its RADIUS policy.', 409);
             await client.query('UPDATE service_network_configs SET max_sessions = $1 WHERE service_id = $2', [max_sessions, req.params.id]);
             await audit(client, req, 'SET_RADIUS_SESSION_LIMIT', 'subscriber_services', req.params.id, { previous_limit: service.rows[0].max_sessions, max_sessions, reason: reason.trim() });
         });
