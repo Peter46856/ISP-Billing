@@ -155,6 +155,27 @@ CREATE TABLE IF NOT EXISTS platform.acs_connection (
  is_active BOOLEAN NOT NULL DEFAULT FALSE,
  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- CPE inventory is the physical device and its service assignment. The ACS
+-- binding below is the management channel for that device, so a CPE can exist
+-- without an active TR-069 binding and its identity survives re-mapping.
+CREATE TABLE IF NOT EXISTS platform.cpe_devices (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ tenant_id UUID NOT NULL REFERENCES platform.tenants(id),
+ service_id UUID,
+ label VARCHAR(200) NOT NULL,
+ manufacturer VARCHAR(200),
+ model VARCHAR(200),
+ serial_number VARCHAR(200),
+ assigned_at TIMESTAMPTZ,
+ assigned_by UUID REFERENCES platform.users(id),
+ archived_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_cpe_devices_tenant ON platform.cpe_devices(tenant_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cpe_devices_active_service ON platform.cpe_devices(tenant_id, service_id)
+ WHERE service_id IS NOT NULL AND archived_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS platform.acs_devices (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
  tenant_id UUID NOT NULL REFERENCES platform.tenants(id),
@@ -188,10 +209,33 @@ CREATE INDEX IF NOT EXISTS idx_platform_acs_actions_device ON platform.acs_actio
 -- A CPE mapping may be archived after it has action history, and the physical
 -- device can then be mapped again. Uniqueness only applies to live mappings.
 ALTER TABLE platform.acs_devices ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE platform.acs_devices ADD COLUMN IF NOT EXISTS cpe_id UUID REFERENCES platform.cpe_devices(id);
+ALTER TABLE platform.acs_devices ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE platform.acs_devices ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS idx_platform_acs_devices_cpe ON platform.acs_devices(cpe_id);
 ALTER TABLE platform.acs_devices DROP CONSTRAINT IF EXISTS acs_devices_acs_device_id_key;
 ALTER TABLE platform.acs_devices DROP CONSTRAINT IF EXISTS acs_devices_tenant_id_service_id_key;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_acs_devices_active_acs ON platform.acs_devices(acs_device_id) WHERE archived_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_acs_devices_active_service ON platform.acs_devices(tenant_id, service_id) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_acs_devices_active_cpe ON platform.acs_devices(cpe_id) WHERE cpe_id IS NOT NULL AND archived_at IS NULL;
+
+-- Backfill the inventory row for mappings created before the split. Existing
+-- bindings keep their IDs and history; only the new cpe_id link is added.
+DO $$
+DECLARE binding RECORD; cpe UUID;
+BEGIN
+    FOR binding IN SELECT * FROM platform.acs_devices WHERE cpe_id IS NULL LOOP
+        INSERT INTO platform.cpe_devices
+            (tenant_id, service_id, label, manufacturer, model, serial_number, assigned_at, assigned_by, archived_at, created_at, updated_at)
+        VALUES
+            (binding.tenant_id, binding.service_id, binding.label, binding.manufacturer, binding.model,
+             binding.serial_number, binding.assigned_at, binding.assigned_by, binding.archived_at,
+             COALESCE(binding.assigned_at, NOW()), NOW())
+        RETURNING id INTO cpe;
+        UPDATE platform.acs_devices SET cpe_id = cpe WHERE id = binding.id;
+    END LOOP;
+END $$;
+
 
 -- Manual and administrative blocks are independent. Invoice arrears never
 -- set either flag and therefore never remove an ISP from worker passes.
