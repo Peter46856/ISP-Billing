@@ -343,7 +343,7 @@ Open [the admin workspace](http://127.0.0.1:4000/admin/) and sign in with the
 configured administrator credentials. It includes subscriber/service creation,
 plans, invoices, receipts and allocation, plus payment/network/exception views.
 Subscribers, services, plans, routers, gateways, billing policies, PPPoE
-configuration and CPE mappings can be edited, archived or removed with an
+configuration and CPE inventory can be edited, archived or removed with an
 audited reason and typed confirmation; invoices, receipts, allocations and
 audit entries stay immutable. No separate frontend server is required. See
 [portal operations](docs/admin-portal.md) for session behavior, result limits and

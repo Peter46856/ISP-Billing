@@ -17,7 +17,7 @@ The controls are available in the admin portal and through the admin API. Apply 
 | PPPoE configuration | `PATCH /api/admin/services/:id/network` | `DELETE /api/admin/services/:id/network` | configure again |
 | Voucher | no edit after issue | `POST /api/admin/vouchers/:id/revoke` | not available |
 | Subscriber message | no edit | `POST /api/admin/notifications/:id/cancel`, `DELETE /api/admin/notifications/:id` | not available |
-| CPE mapping | no edit | `DELETE /api/admin/acs/devices/:id` | map the CPE again |
+| CPE inventory and ACS binding | no edit | `DELETE /api/admin/cpe/:id` | map the CPE again |
 
 Archived records are hidden from normal lists. Every affected list accepts `include_archived=true`, and the portal shows **Show archived** / **Hide archived**. The subscriber directory, service plan list, router list and CPE list use this filter. Subscriber detail always includes archived services so history stays reachable.
 
@@ -41,7 +41,7 @@ Both checks run on the server. The portal applies the same rules before submitti
 | Reset PPPoE configuration | Service reference or PPPoE username |
 | Revoke voucher | Voucher username |
 | Cancel or delete message | Recipient phone number |
-| Remove CPE mapping | CPE label or ACS device ID |
+| Remove CPE | CPE label, serial number or ACS device ID |
 
 The reason and confirmation are validated inside the same database transaction as the change and its audit entry. A failed validation leaves the record untouched.
 
@@ -106,9 +106,11 @@ Vouchers are never hard-deleted through the portal. Revocation disables the vouc
 - Only terminal messages (`SENT`, `FAILED`, `CANCELLED`) can be hard-deleted.
 - Deleting a message does not delete its invoice, receipt or access history.
 
-### CPE mappings
+### CPE inventory and ACS bindings
 
-A mapping with `platform.acs_actions` history is archived. Otherwise the mapping row is deleted. Active-only partial unique indexes allow the same ACS device or service to be mapped again after removal. Archived mappings are hidden by default and cannot receive refresh/reboot actions.
+CPE inventory (`platform.cpe_devices`) is separate from the TR-069/ACS management binding (`platform.acs_devices.cpe_id`). The platform owner maps a verified GenieACS device to one ISP PPPoE service; this creates both the inventory row and its binding. Re-mapping after removal creates a fresh inventory row.
+
+A CPE with `platform.acs_actions` history is archived together with its active ACS binding. Otherwise the binding and inventory row are deleted. Active-only partial unique indexes allow the same ACS device, service or CPE to be mapped again after removal. Archived CPEs are hidden by default and cannot receive refresh/reboot actions. A CPE can remain in inventory without an active binding, but actions require one.
 
 ## Financial records are never removed here
 
@@ -130,7 +132,7 @@ Each change writes an `admin_audit_log` row in the same transaction, with the ac
 `UPDATE_PPPOE_SETTINGS`, `RESET_PPPOE_SETTINGS`,
 `REVOKE_VOUCHER`, `CANCEL_SUBSCRIBER_NOTIFICATION`, `DELETE_SUBSCRIBER_NOTIFICATION`.
 
-CPE mapping changes are recorded in `platform.audit_log` as `ARCHIVE_ACS_DEVICE` or `DELETE_ACS_DEVICE`.
+CPE lifecycle changes are recorded in `platform.audit_log` as `ASSIGN_CPE`, `ARCHIVE_CPE`, `DELETE_CPE` or `REQUEST_CPE_ACTION`.
 
 ## Schema
 
@@ -142,10 +144,11 @@ The lifecycle columns are additive and idempotent:
 - `network_access_servers.archived_at`
 - `hotspot_users.revoked_at`, `hotspot_users.revoke_reason`
 - `subscriber_notifications.cancelled_at`, `subscriber_notifications.cancel_reason`
+- `platform.cpe_devices.archived_at`
 - `platform.acs_devices.archived_at`
 
-Partial indexes keep normal list queries fast and enforce uniqueness only for live CPE mappings. No financial table receives a lifecycle column.
+Existing `platform.acs_devices` rows are backfilled into `platform.cpe_devices` and linked by `cpe_id`. Partial indexes keep normal list queries fast and enforce uniqueness only for live CPE mappings. No financial table receives a lifecycle column.
 
 ## Verification
 
-Unit coverage lives in `tests/recordManagement.test.js` and runs with `npm test`. It covers each edit, archive/hard-delete decision, restore, reason and confirmation validation, message terminal rules, voucher cleanup queueing, policy reset, network edit/reset, router/gateway/CPE lifecycle, archived-service guards and authentication. Run `npm run lint` before committing.
+Unit coverage lives in `tests/recordManagement.test.js` and `tests/cpe.test.js` and runs with `npm test`. It covers each edit, archive/hard-delete decision, restore, reason and confirmation validation, message terminal rules, voucher cleanup queueing, policy reset, network edit/reset, router/gateway/CPE lifecycle, CPE assignment and ACS actions, archived-service guards and authentication. Run `npm run lint` before committing.
