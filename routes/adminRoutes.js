@@ -21,6 +21,7 @@ const network = require('../controllers/networkController');
 const subscribers = require('../controllers/subscriberController');
 const { requireAdminAuth } = require('../middleware/auth');
 const { adminLimiter, loginLimiter, paymentInitiationLimiter } = require('../middleware/rateLimiter');
+const cpe = require('../services/cpe');
 
 const router = express.Router();
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -42,9 +43,25 @@ router.post('/password', require('../controllers/accountController').changePassw
 router.get('/me', (req, res) => res.json({ user: req.admin, tenant: req.tenant ? { id: req.tenant.id, name: req.tenant.name, slug: req.tenant.slug } : null }));
 router.get('/platform-subscription',async(req,res)=>{try{return res.json(await require('../services/platformBilling').tenantSummary(req.admin.tenant_id));}catch(_err){return res.status(503).json({error:'Could not load platform subscription.'});}});
 router.post('/platform-subscription/payment-intents',paymentInitiationLimiter,async(req,res)=>{try{return res.status(202).json(await require('../services/platformPayments').initiate(req.admin.tenant_id,req.body?.phone));}catch(err){return res.status(err.status||503).json({error:err.status?err.message:'Could not start platform payment.'});}});
-router.get('/acs/devices',async(req,res)=>{try{return res.json({devices:await require('../services/genieAcs').listDevices(req.admin.tenant_id,req.query.include_archived==='true')});}catch(_err){return res.status(503).json({error:'Could not load CPE devices.'});}});
-router.post('/acs/devices/:id/actions',async(req,res)=>{try{return res.status(202).json(await require('../services/genieAcs').requestAction(req.params.id,req.admin.tenant_id,req.body?.action,req.body?.reason,req.admin.uid));}catch(err){return res.status(err.status||503).json({error:err.status?err.message:'Could not queue CPE action.'});}});
-router.delete('/acs/devices/:id',async(req,res)=>{try{return res.json(await require('../services/genieAcs').unassignDevice(req.params.id,req.admin.tenant_id,req.body?.reason,req.body?.confirm,req.admin.uid));}catch(err){return res.status(err.status||503).json({error:err.status?err.message:'Could not remove CPE mapping.'});}});
+const listCpe = async (req,res) => {
+    try { return res.json({ devices: await cpe.listCpe(req.admin.tenant_id, req.query.include_archived === 'true') }); }
+    catch (_err) { return res.status(503).json({ error: 'Could not load CPE devices.' }); }
+};
+const requestCpeAction = async (req,res) => {
+    try { return res.status(202).json(await cpe.requestCpeAction(req.params.id, req.admin.tenant_id, req.body?.action, req.body?.reason, req.admin.uid)); }
+    catch (err) { return res.status(err.status || 503).json({ error: err.status ? err.message : 'Could not queue CPE action.' }); }
+};
+const removeCpe = async (req,res) => {
+    try { return res.json(await cpe.removeCpe(req.params.id, req.admin.tenant_id, req.body?.reason, req.body?.confirm, req.admin.uid)); }
+    catch (err) { return res.status(err.status || 503).json({ error: err.status ? err.message : 'Could not remove CPE.' }); }
+};
+router.get('/cpe', listCpe);
+router.post('/cpe/:id/actions', requestCpeAction);
+router.delete('/cpe/:id', removeCpe);
+// Compatibility aliases for older portal builds and external scripts.
+router.get('/acs/devices', listCpe);
+router.post('/acs/devices/:id/actions', requestCpeAction);
+router.delete('/acs/devices/:id', removeCpe);
 
 router.post('/billing-receipts', invoices.receipt);
 router.get('/subscribers/:id/receipts', invoices.receipts);

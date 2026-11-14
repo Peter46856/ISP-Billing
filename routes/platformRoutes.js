@@ -6,6 +6,7 @@ const invitations = require('../services/accountInvitations');
 const identity = require('../services/tenantIdentity');
 const { registryQuery, registryTransaction } = require('../db');
 const { platformLoginLimiter, adminLimiter } = require('../middleware/rateLimiter');
+const cpe = require('../services/cpe');
 const router = express.Router();
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); if (!enabled()) return res.status(503).json({ error: 'Multi-ISP mode is not enabled.' }); next(); });
 function fail(res, err) { return res.status(err.status || (err.code === '23505' ? 409 : 500)).json({ error: err.status ? err.message : err.code === '23505' ? 'ISP slug or username already exists.' : 'Platform operation failed.' }); }
@@ -21,9 +22,17 @@ router.put('/payment-gateway',async(req,res)=>{try{return res.json({gateway:awai
 router.get('/acs/connection',async(_req,res)=>{try{return res.json({connection:require('../services/genieAcs').safeConnection(await require('../services/genieAcs').getConnection(false))});}catch(err){return fail(res,err);}});
 router.put('/acs/connection',async(req,res)=>{try{return res.json({connection:await require('../services/genieAcs').saveConnection(req.body,req.admin.uid)});}catch(err){return fail(res,err);}});
 router.post('/acs/connection/test',async(_req,res)=>{try{return res.json(await require('../services/genieAcs').testConnection());}catch(err){return fail(res,err);}});
-router.get('/acs/devices',async(_req,res)=>{try{return res.json({devices:await require('../services/genieAcs').listDevices()});}catch(err){return fail(res,err);}});
-router.get('/tenants/:id/acs-services',async(req,res)=>{try{return res.json({services:await require('../services/genieAcs').servicesForTenant(req.params.id)});}catch(err){return fail(res,err);}});
-router.post('/acs/devices',async(req,res)=>{try{return res.status(201).json({device:await require('../services/genieAcs').assignDevice(req.body,req.admin.uid)});}catch(err){return fail(res,err);}});
+const listCpe = async (_req,res) => {
+    try { return res.json({ devices: await cpe.listCpe() }); }
+    catch (err) { return fail(res, err); }
+};
+router.get('/cpe', listCpe);
+router.get('/tenants/:id/cpe-services',async(req,res)=>{try{return res.json({services:await cpe.servicesForTenant(req.params.id)});}catch(err){return fail(res,err);}});
+router.post('/cpe',async(req,res)=>{try{return res.status(201).json({device:await cpe.assignCpe(req.body,req.admin.uid)});}catch(err){return fail(res,err);}});
+// Compatibility aliases for older portal builds and external scripts.
+router.get('/acs/devices', listCpe);
+router.get('/tenants/:id/acs-services',async(req,res)=>{try{return res.json({services:await cpe.servicesForTenant(req.params.id)});}catch(err){return fail(res,err);}});
+router.post('/acs/devices',async(req,res)=>{try{return res.status(201).json({device:await cpe.assignCpe(req.body,req.admin.uid)});}catch(err){return fail(res,err);}});
 router.get('/tenants/:id/network-overview',async(req,res)=>{try{return res.json(await require('../services/platformNetworkVisibility').overview(req.params.id));}catch(err){return fail(res,err);}});
 router.get('/tenants/:id/notification-contacts',async(req,res)=>{try{return res.json({contacts:await require('../services/platformNotifications').listContacts(req.params.id)});}catch(err){return fail(res,err);}});
 router.post('/tenants/:id/notification-contacts',async(req,res)=>{try{return res.status(201).json({contact:await require('../services/platformNotifications').addContact(req.params.id,req.body,req.admin.uid)});}catch(err){return fail(res,err);}});
