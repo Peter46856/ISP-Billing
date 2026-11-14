@@ -60,7 +60,7 @@ Removal is deliberately conservative. A record is hard-deleted only when it has 
 ### Services
 
 - A service with a pending router job cannot be removed; wait for the job to finish.
-- Hard delete requires `status = 'DRAFT'` and no invoices, dunning notices, notifications, network jobs, vouchers, transactions or RADIUS history (accounting events, sessions, login reservations, fraud alerts, NAS events). The delete also removes its draft billing policy and PPPoE configuration.
+- Hard delete requires `status = 'DRAFT'` and no invoices, dunning notices, notifications, network jobs, vouchers, transactions, RADIUS history (accounting events, sessions, login reservations, fraud alerts, NAS events) or assigned CPE inventory. The delete also removes its draft billing policy and PPPoE configuration.
 - Otherwise the service is archived and its billing policy is disabled. Invoices, receipts and access history remain.
 - A service whose applied billing mode is `RESTRICTED` or `DISCONNECTED` must first return to paid access or be manually suspended, so an archive cannot strand credentials in a depleted profile.
 - Archived services are read-only: billing, holds, PPPoE edits/reset, network-state changes, RADIUS policy changes and RADIUS authentication all refuse them.

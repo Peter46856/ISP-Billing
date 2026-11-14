@@ -454,7 +454,8 @@ async function deleteService(req, res) {
                 (SELECT COUNT(*) FROM radius_sessions WHERE service_id = $1)::int AS radius_sessions,
                 (SELECT COUNT(*) FROM radius_login_reservations WHERE service_id = $1)::int AS reservations,
                 (SELECT COUNT(*) FROM radius_fraud_alerts WHERE service_id = $1)::int AS fraud,
-                (SELECT COUNT(*) FROM radius_nas_events WHERE service_id = $1)::int AS nas_events`, [req.params.id]);
+                (SELECT COUNT(*) FROM radius_nas_events WHERE service_id = $1)::int AS nas_events,
+                (SELECT COUNT(*) FROM platform.cpe_devices WHERE service_id = $1)::int AS cpe_devices`, [req.params.id]);
             const counts = Object.fromEntries(Object.entries(history.rows[0] || {}).map(([key, value]) => [key, Number(value)]));
             const used = Object.values(counts).some(value => value > 0);
             if (!used && service.status === 'DRAFT') {

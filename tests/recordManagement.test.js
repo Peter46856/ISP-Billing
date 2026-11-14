@@ -174,6 +174,23 @@ test('a service without history and still in draft is physically deleted', async
     expect(client.query.mock.calls[6][1][1]).toBe('DELETE_SERVICE');
 });
 
+test('a service with an assigned CPE is archived instead of deleted', async () => {
+    client.query
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: serviceId, service_reference: 'SRV-1', billing_account: 'P0000000001', status: 'DRAFT', archived_at: null, applied_mode: 'UNKNOWN', billing_enabled: false }] })
+        .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ invoices: 0, dunning: 0, notifications: 0, jobs: 0, vouchers: 0, transactions: 0, radius_events: 0, radius_sessions: 0, reservations: 0, fraud: 0, nas_events: 0, cpe_devices: 1 }] })
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({});
+
+    const res = await send('delete', `/services/${serviceId}`, { confirm: 'SRV-1', reason });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ deleted: false, archived: true });
+    expect(client.query.mock.calls[2][0]).toContain('platform.cpe_devices');
+    expect(client.query.mock.calls[3][0]).toContain('UPDATE subscriber_services SET archived_at = NOW()');
+});
+
 test('a service with invoice history is archived and its billing is disabled', async () => {
     client.query
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: serviceId, service_reference: 'SRV-1', billing_account: 'P0000000001', status: 'ACTIVE', archived_at: null, applied_mode: 'PAID', billing_enabled: true }] })
