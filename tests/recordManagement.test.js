@@ -20,6 +20,7 @@ const serviceId = '12345678-1234-4234-8234-123456789013';
 const voucherId = '12345678-1234-4234-8234-123456789014';
 const notificationId = '12345678-1234-4234-8234-123456789015';
 const deviceId = '12345678-1234-4234-8234-123456789016';
+const cpeBindingId = '12345678-1234-4234-8234-123456789018';
 const routerId = '12345678-1234-4234-8234-123456789017';
 const reason = 'Verified operator correction request';
 const auth = () => 'Bearer ' + jwt.sign({ sub: 'operator', role: 'admin' }, config.auth.jwtSecret);
@@ -444,37 +445,41 @@ test('a PPPoE configuration resets only for an unbilled draft service', async ()
 });
 
 // ---------------------------------------------------------------------------
-// CPE mapping
+// CPE inventory and ACS binding
 // ---------------------------------------------------------------------------
 
-test('a CPE mapping with action history is archived', async () => {
+test('a CPE with action history is archived together with its ACS binding', async () => {
     registryClient.query
-        .mockResolvedValueOnce({ rows: [{ id: deviceId, label: 'Living room', acs_device_id: 'ACS-1', archived_at: null, tenant_id: subscriberId, service_id: serviceId }] })
+        .mockResolvedValueOnce({ rows: [{ id: deviceId, label: 'Living room', serial_number: 'SN-1', acs_binding_id: cpeBindingId, acs_device_id: 'ACS-1', archived_at: null, tenant_id: subscriberId, service_id: serviceId }] })
         .mockResolvedValueOnce({ rowCount: 1, rows: [{}] })
         .mockResolvedValueOnce({})
-        .mockResolvedValueOnce({});
-    const res = await send('delete', `/acs/devices/${deviceId}`, { confirm: 'Living room', reason });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ archived: true, deleted: false });
-    expect(registryClient.query.mock.calls[2][0]).toContain('SET archived_at=NOW()');
-});
-
-test('an unused CPE mapping is physically deleted', async () => {
-    registryClient.query
-        .mockResolvedValueOnce({ rows: [{ id: deviceId, label: 'Living room', acs_device_id: 'ACS-1', archived_at: null, tenant_id: subscriberId, service_id: serviceId }] })
-        .mockResolvedValueOnce({ rowCount: 0, rows: [] })
         .mockResolvedValueOnce({})
         .mockResolvedValueOnce({});
-    const res = await send('delete', `/acs/devices/${deviceId}`, { confirm: 'ACS-1', reason });
+    const res = await send('delete', `/cpe/${deviceId}`, { confirm: 'Living room', reason });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ archived: false, deleted: true });
-    expect(registryClient.query.mock.calls[2][0]).toBe('DELETE FROM platform.acs_devices WHERE id=$1');
+    expect(res.body).toMatchObject({ archived: true, deleted: false });
+    expect(registryClient.query.mock.calls[2][0]).toContain('UPDATE platform.cpe_devices SET archived_at=NOW()');
+    expect(registryClient.query.mock.calls[3][0]).toContain('UPDATE platform.acs_devices SET archived_at=NOW()');
 });
 
-test('CPE removal needs the exact label or ACS device ID', async () => {
+test('an unused CPE is physically deleted with its ACS binding', async () => {
     registryClient.query
-        .mockResolvedValueOnce({ rows: [{ id: deviceId, label: 'Living room', acs_device_id: 'ACS-1', archived_at: null, tenant_id: subscriberId, service_id: serviceId }] });
-    expect((await send('delete', `/acs/devices/${deviceId}`, { confirm: 'Bedroom', reason })).status).toBe(400);
+        .mockResolvedValueOnce({ rows: [{ id: deviceId, label: 'Living room', serial_number: 'SN-1', acs_binding_id: cpeBindingId, acs_device_id: 'ACS-1', archived_at: null, tenant_id: subscriberId, service_id: serviceId }] })
+        .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({});
+    const res = await send('delete', `/cpe/${deviceId}`, { confirm: 'SN-1', reason });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ archived: false, deleted: true });
+    expect(registryClient.query.mock.calls[2][0]).toBe('DELETE FROM platform.acs_devices WHERE cpe_id=$1');
+    expect(registryClient.query.mock.calls[3][0]).toBe('DELETE FROM platform.cpe_devices WHERE id=$1');
+});
+
+test('CPE removal needs the exact label, serial number or ACS device ID', async () => {
+    registryClient.query
+        .mockResolvedValueOnce({ rows: [{ id: deviceId, label: 'Living room', serial_number: 'SN-1', acs_binding_id: cpeBindingId, acs_device_id: 'ACS-1', archived_at: null, tenant_id: subscriberId, service_id: serviceId }] });
+    expect((await send('delete', `/cpe/${deviceId}`, { confirm: 'Bedroom', reason })).status).toBe(400);
 });
 
 // ---------------------------------------------------------------------------
@@ -520,7 +525,7 @@ test.each([
     ['delete', `/routers/${routerId}`],
     ['post', `/routers/${routerId}/restore`],
     ['delete', '/gateways/MPESA_DARAJA'],
-    ['delete', `/acs/devices/${deviceId}`],
+    ['delete', `/cpe/${deviceId}`],
 ])('record management requires authentication for %s %s', async (method, path) => {
     expect((await request(app())[method]('/admin' + path)).status).toBe(401);
     expect(withTransaction).not.toHaveBeenCalled();
