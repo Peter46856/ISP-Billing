@@ -79,7 +79,7 @@ directory.
 npm run test:coverage
 ```
 
-Expected: `419 passed` when `TEST_DATABASE_URL` is set (`413 passed, 6 skipped` without it), and coverage at or above:
+Expected: `547 passed` when `TEST_DATABASE_URL` is set (`538 passed, 9 skipped` without it), and coverage at or above:
 
 | Metric | Gate |
 |---|---|
@@ -292,7 +292,7 @@ gh run watch
 gh run view --log-failed
 ```
 
-The `CI / test` job must run 40 suites / 419 tests (integration included), the
+The `CI / test` job must run 45 suites / 547 tests (integration included), the
 audit gate, lint, and upload the coverage artifact. See
 [`go-live-checklist.md`](go-live-checklist.md) §6 for branch protection and
 common failures.
@@ -303,9 +303,9 @@ common failures.
 
 | Level | Pass means |
 |---|---|
-| Unit | 413 pass, 6 integration skipped, lint clean, audit 0 |
-| Integration | 6 pass against real Postgres, throwaway schema removed |
-| Coverage | 419 pass and all four thresholds met |
+| Unit | 538 pass, 9 integration skipped, lint clean, audit 0 |
+| Integration | 9 pass against real Postgres, throwaway schema removed |
+| Coverage | 547 pass and all four thresholds met |
 | Preflight | 0 failures; warnings only for genuinely unconfigured externals |
 | Smoke | `/health` 200, token routes 200/401 correctly, 404/400 codes and request id correct |
 | Backup | dump + sidecar created, read-back verification succeeded |

@@ -490,7 +490,7 @@ The `CI / test` job must show:
 
 - `npm ci` from the committed lockfile.
 - `npm audit --omit=dev --audit-level=moderate` with 0 findings.
-- `npm run test:coverage` running **40 suites / 419 tests**, including the 6
+- `npm run test:coverage` running **45 suites / 547 tests**, including the 9
   real-Postgres integration tests (they are skipped if `TEST_DATABASE_URL` is
   missing, which would silently weaken CI).
 - Coverage thresholds met.
@@ -552,19 +552,20 @@ matching `.env`.
 
 | Step | Date/time | Host | Command/check | Result | Evidence |
 |---|---|---|---|---|---|
-| Environment intent | | | `npm run preflight` | | |
-| Off-box backup | | | `npm run db:backup` + remote restore | | |
-| Trusted IPs | | | callback accepted / unrelated 403 | | |
-| DB password rotation | | | preflight + app start | | |
-| MikroTik rotation | | | test voucher | | |
-| M-Pesa rotation | | | sandbox STK + callback | | |
-| Voucher key rotation | | | dry-run + apply + disclosure | | |
+| Environment intent | 2026-11-14 21:46 EAT | workstation | `npm run preflight` | still 4 warnings: sandbox M-Pesa, empty trusted IPs (x2), no off-box target | preflight output |
+| Off-box backup | 2026-11-14 21:45 EAT | workstation | `npm run db:backup` | local dump read-back verified; no off-box copy yet | `backups/hotspot_billing-20261114-214546.dump` + `.sha256` |
+| Trusted IPs | | | callback accepted / unrelated 403 | blocked: no Safaricom ranges yet | — |
+| DB password rotation | 2026-11-14 21:46 EAT | workstation | `ALTER ROLE` + `npm run preflight` + `npm run test:smoke` | database PASS; smoke 10/10 | — |
+| JWT rotation | 2026-11-14 21:46 EAT | workstation | `JWT_SECRET` replaced (96 hex) | prior admin sessions invalidated as expected | — |
+| MikroTik rotation | | | test voucher | blocked: no router access | — |
+| M-Pesa rotation | | | sandbox STK + callback | blocked: no Daraja access | — |
+| Voucher key rotation | 2026-11-14 21:46 EAT | workstation | dry-run + apply + verify dry-run | pass; this database held 0 encrypted rows | rotation output |
 | Migration drill | | | dry-run / apply / dry-run | | |
 | Restore drill | | | checksum + scratch restore | | |
 | Metrics drill | | | scrape + target UP | | |
 | Worker drill | | | one topology, one pass | | |
 | Shutdown drill | | | `Shutdown complete`, exit 0 | | |
-| CI run | | | 419 tests, coverage, audit | | |
+| CI run | | | 547 tests, coverage, audit | | |
 | Production cutover | | | smoke tests | | |
 
 ## Appendix B — command index
