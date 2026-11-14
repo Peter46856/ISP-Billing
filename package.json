@@ -17,6 +17,7 @@
     "test:coverage": "jest --coverage --runInBand",
     "test:integration": "jest tests/integration --runInBand",
     "test:integration:wsl": "wsl -d Ubuntu -u root -- bash scripts/lab/run-wsl.sh",
+    "test:smoke": "node scripts/smoke-local.js",
     "test:watch": "jest --watch",
     "lint": "eslint .",
     "db:backup": "node scripts/backup-database.js",

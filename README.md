@@ -116,12 +116,15 @@ Run tests:
 
 ```bash
 npm test
+
+# Live-server smoke checks (requires the local database)
+npm run test:smoke
 ```
 
 See [`docs/testing.md`](docs/testing.md) for the full matrix: unit and
-real-Postgres integration suites, coverage gates, preflight failure drills, a
-local smoke test (health, token routes, error codes, request ids), and the
-staging-only drills.
+real-Postgres integration suites, coverage gates, preflight failure drills, the
+automated local smoke test (health, token routes, error codes, request ids), and
+the staging-only drills.
 
 ## Deployment options
 

@@ -132,6 +132,22 @@ Remove-Item Env:DB_PORT
 
 ## 3. Local smoke test
 
+Run the automated smoke test:
+
+```powershell
+npm run test:smoke
+```
+
+It boots the real server on `SMOKE_PORT` (default `14002`) with background
+workers disabled, checks health, auth boundaries, stable error codes,
+request-id handling, security headers and admin-portal serving, then shuts the
+server down. It prints `PASS`/`FAIL` per check and exits non-zero on failure.
+The database must be running (`npm run db:start:local`); the script never
+touches the normal development server on `PORT`.
+
+The manual checks below remain useful when you want to inspect the raw
+responses yourself.
+
 `npm run start:local` starts the database, binds only to `127.0.0.1`, and sets
 `RUN_WORKERS_EMBEDDED=false` so no background worker sends notifications or
 touches the router during the test.
