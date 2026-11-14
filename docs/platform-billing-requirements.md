@@ -22,7 +22,7 @@ Platform subscriptions and ISP subscriber billing have separate invoices, receip
 - ISP billing already has subscriber invoices, receipts and allocation records. Recurring scheduling, dunning and subscription entitlements require extension.
 - PPPoE has queued activation/suspension and job outcomes. Hotspot has voucher expiry cleanup. Neither is a complete two-level billing enforcement policy.
 - Platform tenant suspension currently blocks application access and worker passes. It does not guarantee router disconnection. Reusing that flag for nonpayment would also prevent ordinary tenant workers from performing cleanup.
-- No TR-069/ACS integration exists.
+- TR-069/ACS integration covers connection setup, verified CPE inventory, tenant-scoped refresh/reboot actions and audited archive-or-delete removal. Wi-Fi/WAN credential changes, firmware management, factory reset and automated provisioning presets remain unimplemented.
 
 ## Implementation design
 
