@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="format-detection" content="telephone=no">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0f14">
+<meta name="description" content="Buy a WiFi access package and pay securely with M-Pesa.">
 <title>Connect to WiFi</title>
 
 <!--
@@ -21,7 +24,7 @@
         --accent-dim: rgba(34, 197, 94, 0.15);
         --text-primary: #f1f5f9;
         --text-secondary: #94a3b8;
-        --text-muted: #64748b;
+        --text-muted: #8493a8;
         --border-color: #232b34;
         --danger: #ef4444;
         --danger-dim: rgba(239, 68, 68, 0.12);
@@ -30,27 +33,43 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
-    html, body {
-        height: 100%;
+    :focus-visible { outline: 3px solid #86efac; outline-offset: 2px; }
+
+    html {
+        min-height: 100%;
+        background-color: var(--bg-primary);
+        color-scheme: dark;
+    }
+
+    body {
+        min-height: 100vh;
+        min-height: 100dvh;
         background-color: var(--bg-primary);
         color: var(--text-primary);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         -webkit-font-smoothing: antialiased;
-    }
-
-    body {
         display: flex;
         flex-direction: column;
         align-items: center;
-        min-height: 100vh;
-        padding: 24px 16px 40px;
+        padding: calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
         background:
             radial-gradient(circle at 20% 0%, rgba(34, 197, 94, 0.08), transparent 40%),
             radial-gradient(circle at 80% 100%, rgba(34, 197, 94, 0.06), transparent 45%),
             var(--bg-primary);
     }
 
+    body.overlay-open { overflow: hidden; }
+
     .container { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 20px; }
+
+    .renewal-link-wrap { text-align: center; }
+    .renewal-link {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 44px; padding: 0 8px; color: var(--text-secondary);
+        font-size: 13.5px; line-height: 1.4; text-align: center;
+        text-decoration: underline; text-underline-offset: 3px;
+    }
+    .renewal-link:hover { color: var(--text-primary); }
 
     .header { text-align: center; padding: 20px 0 4px; }
     .header .logo-wrap {
@@ -67,10 +86,11 @@
     #packagesGrid { display: flex; flex-direction: column; gap: 10px; }
     .package-option {
         display: flex; align-items: center; justify-content: space-between; gap: 12px;
-        padding: 14px 16px; border-radius: 12px; border: 1.5px solid var(--border-color);
+        min-height: 60px; padding: 14px 16px; border-radius: 12px; border: 1.5px solid var(--border-color);
         background: var(--bg-primary); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease;
     }
     .package-option:active { transform: scale(0.99); }
+    .package-option:focus-visible { outline: 3px solid #86efac; outline-offset: 2px; }
     .package-option.selected { border-color: var(--accent); background: var(--accent-dim); }
     .package-option .pkg-left { display: flex; flex-direction: column; gap: 2px; }
     .package-option .pkg-name { font-size: 15px; font-weight: 600; }
@@ -91,30 +111,40 @@
     .packages-placeholder, .packages-error { font-size: 13.5px; color: var(--text-secondary); text-align: center; padding: 20px 10px; }
     .packages-error { color: var(--danger); }
     .retry-btn {
-        margin-top: 10px; display: inline-block; font-size: 13px; color: var(--accent);
-        background: none; border: 1px solid var(--border-color); border-radius: 8px; padding: 6px 14px; cursor: pointer;
+        margin-top: 10px; display: inline-flex; align-items: center; justify-content: center;
+        min-height: 44px; padding: 10px 18px; font-size: 13px; color: var(--accent);
+        background: none; border: 1px solid var(--border-color); border-radius: 8px; cursor: pointer;
     }
+    .retry-btn:hover { border-color: var(--accent); }
 
     .field-group { display: flex; flex-direction: column; gap: 6px; }
     .field-label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
     .phone-input-wrap {
         display: flex; align-items: center; background: var(--bg-primary); border: 1.5px solid var(--border-color);
-        border-radius: 12px; padding: 0 14px; transition: border-color 0.15s ease;
+        border-radius: 12px; padding: 0 14px; transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .phone-input-wrap.focused { border-color: var(--accent); }
+    .phone-input-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
     .phone-input-wrap.invalid { border-color: var(--danger); }
-    .phone-prefix { font-size: 16px; color: var(--text-secondary); padding-right: 8px; border-right: 1px solid var(--border-color); margin-right: 10px; font-weight: 500; }
+    .phone-prefix {
+        display: flex; align-items: center; flex-shrink: 0; color: var(--text-secondary);
+        padding-right: 10px; border-right: 1px solid var(--border-color); margin-right: 12px;
+    }
+    .phone-prefix svg { width: 20px; height: 20px; stroke: currentColor; display: block; }
     #phoneInput { flex: 1; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 16px; padding: 14px 0; font-family: inherit; letter-spacing: 0.02em; }
     #phoneInput::placeholder { color: var(--text-muted); }
     .field-hint { font-size: 12px; color: var(--text-muted); min-height: 16px; }
     .field-hint.error { color: var(--danger); }
+    .field-spacer { height: 14px; }
 
     .pay-button {
-        width: 100%; padding: 16px; border-radius: 12px; border: none; background: var(--accent);
+        width: 100%; min-height: 52px; padding: 16px; border-radius: 12px; border: none; background: var(--accent);
         color: #052e14; font-size: 16px; font-weight: 700; cursor: pointer;
         transition: background 0.15s ease, opacity 0.15s ease; display: flex; align-items: center; justify-content: center; gap: 8px;
     }
+    .pay-button:hover:not(:disabled) { background: var(--accent-hover); }
     .pay-button:active { background: var(--accent-hover); }
+    .pay-button:focus-visible { outline-color: #f8fafc; outline-offset: 3px; }
     .pay-button:disabled { opacity: 0.5; cursor: not-allowed; }
 
     .footer-note { text-align: center; font-size: 11.5px; color: var(--text-muted); padding: 4px 12px; line-height: 1.5; }
@@ -123,30 +153,63 @@
     .banner.show { display: flex; align-items: flex-start; gap: 10px; }
     .banner.error { background: var(--danger-dim); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
     .banner.info { background: var(--accent-dim); border-color: rgba(34, 197, 94, 0.35); color: #86efac; }
-    .banner svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; }
+    .banner svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; display: block; }
+    .banner-icon { display: inline-flex; flex-shrink: 0; }
 
     #loadingOverlay {
         position: fixed; inset: 0; background: rgba(11, 15, 20, 0.94); display: none;
-        align-items: center; justify-content: center; z-index: 1000; padding: 24px;
+        align-items: center; justify-content: center; z-index: 1000; overscroll-behavior: contain;
+        padding: calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
     }
     #loadingOverlay.show { display: flex; }
-    .overlay-card { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 18px; }
+    .overlay-card {
+        width: 100%; max-width: 340px; max-height: 100%; overflow-y: auto;
+        display: flex; flex-direction: column; align-items: center; text-align: center; gap: 18px;
+    }
+    .overlay-card:focus { outline: none; }
     .spinner { width: 56px; height: 56px; border-radius: 50%; border: 4px solid var(--border-color); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .overlay-title { font-size: 17px; font-weight: 700; }
     .overlay-subtitle { font-size: 13.5px; color: var(--text-secondary); line-height: 1.5; }
     .overlay-timer { font-size: 12px; color: var(--text-muted); }
-    .overlay-cancel-btn { margin-top: 6px; background: none; border: 1px solid var(--border-color); color: var(--text-secondary); font-size: 13px; padding: 8px 18px; border-radius: 10px; cursor: pointer; }
+    .overlay-cancel-btn { margin-top: 6px; background: none; border: 1px solid var(--border-color); color: var(--text-secondary); font-size: 13px; min-height: 44px; padding: 10px 20px; border-radius: 10px; cursor: pointer; }
+    .overlay-cancel-btn:hover { border-color: var(--text-secondary); color: var(--text-primary); }
     .success-check { width: 56px; height: 56px; border-radius: 50%; background: var(--accent-dim); display: none; align-items: center; justify-content: center; }
     .success-check.show { display: flex; }
     .success-check svg { width: 28px; height: 28px; stroke: var(--accent); }
+
+    @media (max-width: 380px) {
+        body {
+            padding: calc(16px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+        }
+        .container { gap: 16px; }
+        .card { padding: 14px 12px; }
+        .header { padding-top: 12px; }
+        .header h1 { font-size: 20px; }
+        .package-option { padding: 13px 12px; }
+        .overlay-cancel-btn { width: 100%; }
+    }
+
+    @media (max-height: 560px) {
+        .header { padding-top: 4px; }
+        .header .logo-wrap { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+        }
+        .package-option:active { transform: none; }
+    }
 </style>
 </head>
 <body>
 
-<div class="container">
+<main class="container">
     <div class="header">
-        <div class="logo-wrap">
+        <div class="logo-wrap" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
                 <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
@@ -155,41 +218,50 @@
             </svg>
         </div>
         <h1>Get Connected</h1>
-        <p>Choose a plan and pay instantly with M-Pesa or Airtel Money</p>
+        <p>Choose a plan and pay instantly with M-Pesa</p>
     </div>
 
-    <p><a id="pppoe-renewal" href="/renew/" style="color:var(--text-secondary)">Already have a PPPoE subscription? View your account or renew</a></p>
-    <div id="banner" class="banner"></div>
+    <div class="renewal-link-wrap">
+        <a id="pppoe-renewal" class="renewal-link" href="/renew/">Already have a PPPoE subscription? View your account or renew</a>
+    </div>
+
+    <div id="banner" class="banner" role="status" aria-live="polite" aria-atomic="true"></div>
+    <noscript><div class="banner show error">JavaScript is required to buy a package. Enable JavaScript, then reload this page.</div></noscript>
 
     <div class="card">
-        <div class="card-title">Select a Package</div>
-        <div id="packagesGrid">
-            <div class="packages-placeholder" id="packagesPlaceholder">Loading available packages…</div>
+        <h2 class="card-title" id="packagesTitle">Select a package</h2>
+        <div id="packagesGrid" role="radiogroup" aria-labelledby="packagesTitle">
+            <div class="packages-placeholder">Loading available packages…</div>
         </div>
     </div>
 
     <div class="card">
-        <div class="card-title">Payment Details</div>
+        <h2 class="card-title">Payment details</h2>
         <div class="field-group">
-            <label class="field-label" for="phoneInput">M-Pesa / Airtel Money Number</label>
+            <label class="field-label" for="phoneInput">M-Pesa number</label>
             <div class="phone-input-wrap" id="phoneInputWrap">
-                <span class="phone-prefix">🇰🇪</span>
-                <input type="tel" id="phoneInput" placeholder="07XX XXX XXX or 2547XX XXX XXX" inputmode="numeric" autocomplete="tel" maxlength="13">
+                <span class="phone-prefix" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="5" y="2" width="14" height="20" rx="2"></rect>
+                        <line x1="12" y1="18" x2="12.01" y2="18"></line>
+                    </svg>
+                </span>
+                <input type="tel" id="phoneInput" placeholder="07XX XXX XXX" inputmode="tel" autocomplete="tel" maxlength="13" aria-describedby="phoneHint">
             </div>
-            <div class="field-hint" id="phoneHint">We'll send an STK push to this number.</div>
+            <div class="field-hint" id="phoneHint" role="status" aria-live="polite">We'll send an M-Pesa STK push to this number.</div>
         </div>
-        <div style="height: 14px;"></div>
+        <div class="field-spacer" aria-hidden="true"></div>
         <button type="button" class="pay-button" id="payButton" disabled>
             <span id="payButtonLabel">Select a package to continue</span>
         </button>
-        <div class="footer-note">By connecting you agree to our fair usage policy. Payments are processed securely.</div>
+        <div class="footer-note">By connecting you agree to our fair usage policy. Payments are processed securely by M-Pesa.</div>
     </div>
-</div>
+</main>
 
-<div id="loadingOverlay">
-    <div class="overlay-card">
-        <div class="spinner" id="overlaySpinner"></div>
-        <div class="success-check" id="overlaySuccessIcon">
+<div id="loadingOverlay" role="dialog" aria-modal="true" aria-labelledby="overlayTitle" aria-describedby="overlaySubtitle">
+    <div class="overlay-card" tabindex="-1">
+        <div class="spinner" id="overlaySpinner" aria-hidden="true"></div>
+        <div class="success-check" id="overlaySuccessIcon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
         </div>
         <div class="overlay-title" id="overlayTitle">Check your phone</div>
@@ -225,19 +297,23 @@
         checkoutRequestId: null,
         pollIntervalHandle: null,
         pollStartedAt: null,
-        isSubmitting: false
+        isSubmitting: false,
+        overlayMode: null,
+        lastFocusedElement: null
     };
+
+    var pageContainer = document.querySelector('.container');
 
     var el = {
         banner: document.getElementById('banner'),
         packagesGrid: document.getElementById('packagesGrid'),
-        packagesPlaceholder: document.getElementById('packagesPlaceholder'),
         phoneInput: document.getElementById('phoneInput'),
         phoneInputWrap: document.getElementById('phoneInputWrap'),
         phoneHint: document.getElementById('phoneHint'),
         payButton: document.getElementById('payButton'),
         payButtonLabel: document.getElementById('payButtonLabel'),
         loadingOverlay: document.getElementById('loadingOverlay'),
+        overlayCard: document.querySelector('.overlay-card'),
         overlaySpinner: document.getElementById('overlaySpinner'),
         overlaySuccessIcon: document.getElementById('overlaySuccessIcon'),
         overlayTitle: document.getElementById('overlayTitle'),
@@ -261,18 +337,27 @@
     }
 
     function showBanner(message, type) {
+        var isError = type === 'error';
         el.banner.textContent = '';
+        el.banner.setAttribute('aria-live', isError ? 'assertive' : 'polite');
         var icon = document.createElement('span');
-        icon.style.fontSize = '16px';
-        icon.textContent = type === 'error' ? '⚠️' : 'ℹ️';
+        icon.className = 'banner-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = isError
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
         var textSpan = document.createElement('span');
         textSpan.textContent = message;
         el.banner.appendChild(icon);
         el.banner.appendChild(textSpan);
-        el.banner.className = 'banner show ' + (type === 'error' ? 'error' : 'info');
+        el.banner.className = 'banner show ' + (isError ? 'error' : 'info');
     }
 
-    function hideBanner() { el.banner.className = 'banner'; el.banner.textContent = ''; }
+    function hideBanner() {
+        el.banner.className = 'banner';
+        el.banner.textContent = '';
+        el.banner.setAttribute('aria-live', 'polite');
+    }
 
     function formatKes(amount) { return 'KES ' + Number(amount).toLocaleString('en-KE', { minimumFractionDigits: 0 }); }
 
@@ -301,12 +386,13 @@
             el.packagesGrid.innerHTML = '<div class="packages-placeholder">No packages are currently available. Please check back shortly.</div>';
             return;
         }
-        packages.forEach(function (pkg) {
+        packages.forEach(function (pkg, index) {
             var option = document.createElement('div');
             option.className = 'package-option';
             option.setAttribute('data-plan-id', pkg.id);
-            option.setAttribute('role', 'button');
-            option.setAttribute('tabindex', '0');
+            option.setAttribute('role', 'radio');
+            option.setAttribute('aria-checked', 'false');
+            option.setAttribute('tabindex', index === 0 ? '0' : '-1');
             var speedLabel = pkg.speed_limit_up_down ? (pkg.speed_limit_up_down + ' Mbps') : '';
             var durationLabel = formatDuration(pkg.session_duration_mins);
             var metaParts = [durationLabel];
@@ -318,11 +404,29 @@
                 '</div>' +
                 '<div style="display:flex; align-items:center; gap:12px;">' +
                     '<span class="pkg-price">' + formatKes(pkg.price_kes) + '</span>' +
-                    '<span class="radio-dot"></span>' +
+                    '<span class="radio-dot" aria-hidden="true"></span>' +
                 '</div>';
             option.addEventListener('click', function () { selectPackage(pkg); });
             option.addEventListener('keydown', function (e) {
-                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectPackage(pkg); }
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectPackage(pkg);
+                    return;
+                }
+                if (['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].indexOf(e.key) === -1) return;
+                var options = Array.prototype.slice.call(el.packagesGrid.querySelectorAll('.package-option'));
+                var current = options.indexOf(option);
+                if (current === -1) return;
+                var nextIndex;
+                if (e.key === 'Home') nextIndex = 0;
+                else if (e.key === 'End') nextIndex = options.length - 1;
+                else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') nextIndex = (current + 1) % options.length;
+                else nextIndex = (current - 1 + options.length) % options.length;
+                var next = options[nextIndex];
+                if (!next) return;
+                e.preventDefault();
+                next.focus();
+                selectPackage(packages[nextIndex]);
             });
             el.packagesGrid.appendChild(option);
         });
@@ -333,7 +437,10 @@
         state.selectedPlanPrice = pkg.price_kes;
         var allOptions = el.packagesGrid.querySelectorAll('.package-option');
         for (var i = 0; i < allOptions.length; i++) {
-            allOptions[i].classList.toggle('selected', allOptions[i].getAttribute('data-plan-id') === String(pkg.id));
+            var isSelected = allOptions[i].getAttribute('data-plan-id') === String(pkg.id);
+            allOptions[i].classList.toggle('selected', isSelected);
+            allOptions[i].setAttribute('aria-checked', isSelected ? 'true' : 'false');
+            allOptions[i].setAttribute('tabindex', isSelected ? '0' : '-1');
         }
         hideBanner();
         setPayButtonState();
@@ -354,7 +461,8 @@
     }
 
     function loadPackages() {
-        el.packagesPlaceholder.textContent = 'Loading available packages…';
+        el.packagesGrid.setAttribute('aria-busy', 'true');
+        el.packagesGrid.innerHTML = '<div class="packages-placeholder">Loading available packages…</div>';
         fetchWithTimeout(CONFIG.API_BASE_URL + '/packages', { method: 'GET' })
             .then(function (response) {
                 if (!response.ok) throw new Error('Server responded with status ' + response.status);
@@ -362,10 +470,12 @@
             })
             .then(function (data) {
                 var packages = Array.isArray(data) ? data : (data.packages || data.data || []);
+                el.packagesGrid.removeAttribute('aria-busy');
                 renderPackages(packages);
             })
             .catch(function (err) {
                 console.error('[PACKAGES] Failed to load:', err);
+                el.packagesGrid.removeAttribute('aria-busy');
                 el.packagesGrid.innerHTML =
                     '<div class="packages-error">Could not load packages. Please check your connection and try again.' +
                     '<br><button type="button" class="retry-btn" id="retryPackagesBtn">Retry</button></div>';
@@ -386,18 +496,21 @@
         var value = el.phoneInput.value.trim();
         if (value.length === 0) {
             el.phoneInputWrap.classList.remove('invalid');
-            el.phoneHint.textContent = "We'll send an STK push to this number.";
+            el.phoneInput.removeAttribute('aria-invalid');
+            el.phoneHint.textContent = "We'll send an M-Pesa STK push to this number.";
             el.phoneHint.classList.remove('error');
             return;
         }
         var check = normalizeKenyanPhone(value);
         if (check.isValid) {
             el.phoneInputWrap.classList.remove('invalid');
+            el.phoneInput.removeAttribute('aria-invalid');
             el.phoneHint.textContent = 'STK push will be sent to ' + check.normalized;
             el.phoneHint.classList.remove('error');
         } else {
             el.phoneInputWrap.classList.add('invalid');
-            el.phoneHint.textContent = 'Enter a valid Safaricom or Airtel number (07XX / 01XX / 254XX).';
+            el.phoneInput.setAttribute('aria-invalid', 'true');
+            el.phoneHint.textContent = 'Enter a valid Safaricom number (07XX / 01XX / 254XX).';
             el.phoneHint.classList.add('error');
         }
     }
@@ -428,14 +541,14 @@
                     throw new Error((result.data && result.data.error) || 'Failed to initiate payment. Please try again.');
                 }
                 state.checkoutRequestId = result.data.checkout_request_id;
-                showOverlay('pending', 'Check your phone', 'Enter your M-Pesa or Airtel Money PIN on the prompt sent to ' + phone + ' to complete payment.');
+                showOverlay('pending', 'Check your phone', 'Enter your M-Pesa PIN on the prompt sent to ' + phone + ' to complete payment.');
                 startPolling(state.checkoutRequestId);
             })
             .catch(function (err) {
                 console.error('[PAYMENT] Initiation failed:', err);
-                hideOverlay();
                 state.isSubmitting = false;
                 setPayButtonState();
+                hideOverlay();
                 var isNetworkError = err.name === 'AbortError' || err instanceof TypeError;
                 showBanner(isNetworkError ? 'Connection issue — please check your network and try again.' : err.message, 'error');
             });
@@ -477,16 +590,16 @@
     }
 
     function handlePollTimeout() {
-        hideOverlay();
         state.isSubmitting = false;
         setPayButtonState();
+        hideOverlay();
         showBanner('We could not confirm your payment in time. If money was deducted, it will be refunded automatically. Please try again.', 'error');
     }
 
     function handlePaymentRejected(status) {
-        hideOverlay();
         state.isSubmitting = false;
         setPayButtonState();
+        hideOverlay();
         var messages = {
             FAILED: 'Payment failed. Please check your balance and try again.',
             CANCELLED: 'Payment was cancelled. Please try again when ready.',
@@ -500,9 +613,9 @@
         var username = data.username;
         var password = data.password;
         if (!username || !password) {
-            hideOverlay();
             state.isSubmitting = false;
             setPayButtonState();
+            hideOverlay();
             showBanner('Payment confirmed, but your access code was not returned. Please contact support with this reference: ' + state.checkoutRequestId, 'error');
             return;
         }
@@ -517,6 +630,13 @@
     }
 
     function showOverlay(mode, title, subtitle) {
+        var isOpen = el.loadingOverlay.classList.contains('show');
+        if (!isOpen) {
+            state.lastFocusedElement = document.activeElement;
+            document.body.classList.add('overlay-open');
+            if (pageContainer) pageContainer.setAttribute('inert', '');
+        }
+        state.overlayMode = mode;
         el.overlayTitle.textContent = title;
         el.overlaySubtitle.textContent = subtitle;
         if (mode === 'success') {
@@ -530,19 +650,44 @@
             el.overlayCancelBtn.style.display = 'inline-block';
         }
         el.loadingOverlay.classList.add('show');
+        window.requestAnimationFrame(function () {
+            var target = mode === 'success' ? el.overlayCard : el.overlayCancelBtn;
+            if (target) target.focus();
+        });
     }
 
     function hideOverlay() {
+        if (!el.loadingOverlay.classList.contains('show')) return;
         el.loadingOverlay.classList.remove('show');
+        document.body.classList.remove('overlay-open');
+        if (pageContainer) pageContainer.removeAttribute('inert');
+        state.overlayMode = null;
         el.overlaySpinner.style.display = 'block';
         el.overlaySuccessIcon.classList.remove('show');
+        var previous = state.lastFocusedElement;
+        state.lastFocusedElement = null;
+        if (previous && document.contains(previous) && typeof previous.focus === 'function') previous.focus();
     }
+
+    el.loadingOverlay.addEventListener('keydown', function (event) {
+        if (event.key !== 'Tab') return;
+        event.preventDefault();
+        var target = state.overlayMode === 'success' ? el.overlayCard : el.overlayCancelBtn;
+        if (target) target.focus();
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || !el.loadingOverlay.classList.contains('show')) return;
+        if (state.overlayMode === 'success') return;
+        event.preventDefault();
+        el.overlayCancelBtn.click();
+    });
 
     el.overlayCancelBtn.addEventListener('click', function () {
         stopPolling();
-        hideOverlay();
         state.isSubmitting = false;
         setPayButtonState();
+        hideOverlay();
         showBanner('Payment cancelled. You can select a package and try again anytime.', 'info');
     });
 
