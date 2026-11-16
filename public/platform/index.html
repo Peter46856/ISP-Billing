@@ -1,6 +1,166 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Hotspot platform owner</title><link rel="stylesheet" href="/admin/admin.css"><script defer src="/admin/admin.js"></script></head>
-<body class="platform-layout"><a class="skip" href="#main">Skip to workspace</a>
-<section id="login-screen" class="login-layout"><div class="welcome"><a class="brand" href="/platform/">Hotspot <span>Platform owner</span></a><h1>One platform.<br>Independent ISP workspaces.</h1><p>Onboard ISPs, create administrator accounts and manage access.</p><div class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><a href="/login.html">Open subscriber portal</a></div><div class="login-panel"><form id="login-form"><h2>Super Admin sign in</h2><p>Sign in with the account you chose during setup. For first-time setup or recovery, run <code>npm run setup:owner</code> in the project terminal and open its private link. <a href="/admin/">ISP administrator sign in</a></p><label>Username<input name="username" autocomplete="username" required autofocus></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><p id="login-error" class="error" role="alert"></p><button type="submit">Sign in</button><small>Your session ends when you refresh or close this page.</small></form></div></section>
-<div id="workspace" hidden><aside><a class="brand" href="/platform/">Hotspot<span>Platform owner</span></a><nav aria-label="Administration"><button data-view="overview">Overview</button><button data-view="tenants">ISP tenants</button><button data-view="network-visibility">Network visibility</button><button data-view="packages">Software packages</button><button data-view="platform-billing">ISP billing</button><button data-view="notifications">Notifications</button><button data-view="collection">M-Pesa collection</button><button data-view="acs">CPE, TR-069 &amp; ACS</button><button data-view="users">Admin accounts</button></nav><a href="/login.html">Subscriber portal</a><button id="change-password" class="secondary">Change password</button><button id="logout" class="secondary">Sign out</button></aside><main id="main" tabindex="-1"><header><div><p id="context">Administration</p><h1 id="page-title">Overview</h1></div><button id="refresh" class="secondary">Refresh</button></header><p id="notice" role="status" aria-live="polite" hidden></p><div id="content" aria-busy="false"></div></main></div>
-<dialog id="form-dialog" aria-labelledby="form-title"><form id="action-form"><div class="dialog-head"><h2 id="form-title"></h2><button type="button" id="close-dialog" class="secondary" aria-label="Close form">Close</button></div><p id="form-help"></p><div id="fields"></div><p id="form-error" class="error" role="alert"></p><div class="form-actions"><button type="submit" id="save">Save</button></div></form></dialog><dialog id="invitation-dialog" aria-labelledby="invitation-title"><h2 id="invitation-title">Administrator invitation ready</h2><p>This has <strong>not been emailed</strong>. Copy the link and share it privately with the intended ISP administrator by email, WhatsApp or another channel you use.</p><label>Private account setup link<input id="invitation-link" readonly></label><p id="invitation-expiry"></p><p>The administrator opens this link and chooses their own username and password.</p><div class="actions"><button type="button" id="copy-invitation">Copy link</button><button type="button" id="close-invitation" class="secondary">Done</button></div><p id="copy-status" role="status"></p></dialog></body></html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#08191e">
+    <meta name="description" content="Platform owner console for ISP tenants, software billing, notifications and CPE management.">
+    <title>Hotspot platform owner</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a7a6f'/%3E%3Cg fill='%23d7f3ee'%3E%3Crect x='9' y='18' width='3' height='6' rx='1.5'/%3E%3Crect x='14.5' y='13' width='3' height='11' rx='1.5'/%3E%3Crect x='20' y='8' width='3' height='16' rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/admin/admin.css?v=20261116">
+    <script defer src="/admin/admin.js?v=20261116"></script>
+</head>
+<body class="platform-layout">
+<a class="skip" href="#main">Skip to workspace</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="i-overview" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 21v-3h4v3"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-invoice" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="M3.3 7 12 12l8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-7 4 14 2-7h6"/></symbol>
+    <symbol id="i-radio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M7.5 7.5a6 6 0 0 0 0 9"/><path d="M16.5 16.5a6 6 0 0 0 0-9"/><path d="M4.5 4.5a10 10 0 0 0 0 15"/><path d="M19.5 19.5a10 10 0 0 0 0-15"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9"/><path d="m17 6 3 3"/><path d="m14 9 3 3"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></symbol>
+</svg>
+
+<section id="login-screen" class="login-layout">
+    <div class="welcome">
+        <a class="brand" href="/platform/">
+            <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="brand-text">Hotspot<span>Platform owner</span></span>
+        </a>
+        <div class="welcome-copy">
+            <h1>One platform. Independent ISP workspaces.</h1>
+            <p>Onboard ISPs, set software pricing and keep every tenant's subscribers, payments and network data separated.</p>
+            <ul class="points">
+                <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Tenant-scoped access and invitations</li>
+                <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Software billing with M-Pesa collection</li>
+                <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Read-only cross-tenant network visibility</li>
+            </ul>
+        </div>
+        <a class="portal-link" href="/login.html">Open subscriber portal <svg aria-hidden="true"><use href="#i-external"/></svg></a>
+    </div>
+    <main class="login-panel">
+        <form id="login-form">
+            <h2>Platform owner sign in</h2>
+            <p>Sign in with the account you chose during setup. For first-time setup or recovery, run <code>npm run setup:owner</code> in the project terminal and open its private link. <a href="/admin/">ISP administrator sign in</a></p>
+            <label>Username<input name="username" autocomplete="username" required autofocus></label>
+            <label>Password
+                <span class="password-field">
+                    <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+                    <button type="button" id="toggle-password" aria-controls="login-password" aria-pressed="false">Show</button>
+                </span>
+            </label>
+            <p id="login-error" class="error" role="alert"></p>
+            <button type="submit">Sign in</button>
+            <small>For safety, the session is held in this page's memory only.</small>
+        </form>
+    </main>
+</section>
+
+<div id="workspace" hidden>
+    <div class="mobile-bar">
+        <button type="button" id="nav-toggle" class="icon-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="side-nav">
+            <svg aria-hidden="true"><use href="#i-menu"/></svg>
+        </button>
+        <span class="mobile-title">Hotspot Platform</span>
+        <a class="mobile-portal" href="/login.html" aria-label="Open subscriber portal"><svg aria-hidden="true"><use href="#i-external"/></svg></a>
+    </div>
+    <div class="nav-scrim" aria-hidden="true"></div>
+
+    <aside id="side-nav">
+        <a class="brand" href="/platform/">
+            <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="brand-text">Hotspot<span>Platform owner</span></span>
+        </a>
+        <nav aria-label="Administration">
+            <div class="nav-group">
+                <p class="nav-label">Workspace</p>
+                <button data-view="overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</button>
+            </div>
+            <div class="nav-group">
+                <p class="nav-label">Customers</p>
+                <button data-view="tenants"><svg class="icon" aria-hidden="true"><use href="#i-building"/></svg>ISP tenants</button>
+                <button data-view="users"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>Admin accounts</button>
+            </div>
+            <div class="nav-group">
+                <p class="nav-label">Revenue</p>
+                <button data-view="platform-billing"><svg class="icon" aria-hidden="true"><use href="#i-invoice"/></svg>ISP billing</button>
+                <button data-view="packages"><svg class="icon" aria-hidden="true"><use href="#i-package"/></svg>Software packages</button>
+                <button data-view="collection"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>M-Pesa collection</button>
+            </div>
+            <div class="nav-group">
+                <p class="nav-label">Network</p>
+                <button data-view="network-visibility"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Network visibility</button>
+                <button data-view="acs"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg>CPE, TR-069 &amp; ACS</button>
+            </div>
+            <div class="nav-group">
+                <p class="nav-label">Settings</p>
+                <button data-view="notifications"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>Notifications</button>
+            </div>
+        </nav>
+        <div class="side-foot">
+            <div class="side-user">
+                <span class="avatar" id="user-initials" aria-hidden="true">HB</span>
+                <span class="side-user-text">
+                    <span id="user-name"></span>
+                    <span id="user-role">Platform owner</span>
+                </span>
+            </div>
+            <a class="side-link" href="/login.html"><svg aria-hidden="true"><use href="#i-external"/></svg>Subscriber portal</a>
+            <button id="change-password" class="side-action" type="button"><svg aria-hidden="true"><use href="#i-key"/></svg>Change password</button>
+            <button id="logout" class="side-action" type="button"><svg aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+        </div>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <header class="page-head">
+            <div>
+                <p id="context" class="context">Administration</p>
+                <h1 id="page-title" tabindex="-1">Overview</h1>
+            </div>
+            <div class="head-actions">
+                <span id="last-updated" class="updated" aria-live="polite"></span>
+                <button id="refresh" class="secondary" type="button"><svg aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span></button>
+            </div>
+        </header>
+        <p id="notice" role="status" aria-live="polite" hidden></p>
+        <div id="content" aria-busy="false"></div>
+    </main>
+</div>
+
+<dialog id="form-dialog" aria-labelledby="form-title">
+    <form id="action-form">
+        <div class="dialog-head">
+            <h2 id="form-title"></h2>
+            <button type="button" id="close-dialog" class="secondary" aria-label="Close form">Close</button>
+        </div>
+        <p id="form-help"></p>
+        <div id="fields"></div>
+        <p id="form-error" class="error" role="alert"></p>
+        <div class="form-actions"><button type="submit" id="save">Save</button></div>
+    </form>
+</dialog>
+
+<dialog id="invitation-dialog" aria-labelledby="invitation-title">
+    <h2 id="invitation-title">Administrator invitation ready</h2>
+    <p>This has <strong>not been emailed</strong>. Copy the link and share it privately with the intended ISP administrator by email, WhatsApp or another channel you use.</p>
+    <label>Private account setup link<input id="invitation-link" readonly></label>
+    <p id="invitation-expiry"></p>
+    <p>The administrator opens this link and chooses their own username and password.</p>
+    <div class="actions">
+        <button type="button" id="copy-invitation">Copy link</button>
+        <button type="button" id="close-invitation" class="secondary">Done</button>
+    </div>
+    <p id="copy-status" role="status"></p>
+</dialog>
+</body>
+</html>

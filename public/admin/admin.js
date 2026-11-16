@@ -15,6 +15,14 @@
     };
     const date = value => value ? String(value).slice(0, 10) : '-';
     function badge(value) { return el('span', String(value), 'badge' + (/FAILED|ERROR|REVIEW|REVERSED/.test(value) ? ' bad' : /PENDING|DRAFT|PARTIAL|SUSPENDED|UNPAID/.test(value) ? ' warn' : '')); }
+    function initials(name) {
+        const clean = String(name || '').trim();
+        if (!clean) return 'HB';
+        const parts = clean.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+        if (!parts.length) return 'HB';
+        if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
     function accessLabel(r) {
         if (r.last_job_status === 'PENDING' || /PROVISIONING|SUSPEND_PENDING/.test(r.status || '')) return 'Change queued';
         if (r.last_job_status === 'FAILED' || r.status === 'ERROR') return 'Router error';
@@ -35,6 +43,7 @@
     function logout(message = '') {
         token = ''; invitationLinks.clear(); $('invitation-dialog').close(); $('invitation-link').value=''; epoch++; subscriberId = ''; $('workspace').hidden = true; $('login-screen').hidden = false;
         $('login-error').textContent = message; $('content').replaceChildren(); $('form-dialog').close(); $('fields').replaceChildren(); $('login-form').reset();
+        $('user-name').textContent = ''; $('user-role').textContent = platformMode ? 'Platform owner' : 'ISP administrator'; $('user-initials').textContent = 'HB'; $('last-updated').textContent = ''; document.body.classList.remove('nav-open');
         document.querySelectorAll('a[href^="/login.html"]').forEach(a => { a.href = '/login.html'; });
         $('login-form').elements.username.focus();
     }
@@ -75,7 +84,7 @@
         columns.forEach(c => { const th = el('th', c[0]); th.scope = 'col'; tr.append(th); }); head.append(tr); t.append(head);
         const body = el('tbody');
         if (!rows.length) { const td = el('td', empty, 'empty'); td.colSpan = columns.length; const r = el('tr'); r.append(td); body.append(r); }
-        rows.forEach(row => { const r = el('tr'); columns.forEach(c => { const td = el('td'), value = c[1](row); td.append(value instanceof Node ? value : document.createTextNode(String(value ?? '-'))); r.append(td); }); body.append(r); });
+        rows.forEach(row => { const r = el('tr'); columns.forEach(c => { const td = el('td'), value = c[1](row); td.dataset.label = String(c[0]); td.append(value instanceof Node ? value : document.createTextNode(String(value ?? '-'))); r.append(td); }); body.append(r); });
         t.append(body); wrap.append(t); return wrap;
     }
     function panel(title, description, action) { const p = el('section', undefined, 'panel'), h = el('div', undefined, 'section-head'), left = el('div'); left.append(el('h2', title)); if (description) left.append(el('p', description)); h.append(left); if (action) h.append(action); p.append(h); return p; }
@@ -545,7 +554,12 @@
             }
             if (currentEpoch === epoch) $('content').replaceChildren(content);
         } catch (err) { if (currentEpoch === epoch) { $('content').replaceChildren(el('p', 'Records could not be loaded. Use Refresh to try again.')); notice(err.message, true); } }
-        finally { if (currentEpoch === epoch) $('content').setAttribute('aria-busy', 'false'); }
+        finally {
+            if (currentEpoch === epoch) {
+                $('content').setAttribute('aria-busy', 'false');
+                $('last-updated').textContent = 'Checked ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            }
+        }
     }
     async function platformContent() {
         const [tenants, users, invitations, networks, packages] = await Promise.all([api('/tenants'), api('/users'), api('/invitations'),api('/portal-networks'),api('/subscription-packages')]);
@@ -635,11 +649,33 @@
         return p;
     }
     $('login-form').addEventListener('submit', async event => {
-        event.preventDefault(); const submit = event.submitter; submit.disabled = true; $('login-error').textContent = '';
-        try { const data = await api('/login', 'POST', Object.fromEntries(new FormData(event.target))); token = data.token; const identity = await api('/me'); $('context').textContent = identity.tenant?.name || (platformMode ? 'Software owner workspace' : 'ISP administration'); if (identity.tenant) document.querySelectorAll('a[href^="/login.html"]').forEach(a => { a.href = '/login.html?isp=' + encodeURIComponent(identity.tenant.slug); }); event.target.reset(); $('login-screen').hidden = true; $('workspace').hidden = false; view = 'overview'; offset = 0; await load(); $('main').focus(); }
+        event.preventDefault(); const submit = event.submitter || event.target.querySelector('button[type="submit"]'); if (submit) submit.disabled = true; $('login-error').textContent = '';
+        try {
+            const data = await api('/login', 'POST', Object.fromEntries(new FormData(event.target)));
+            token = data.token;
+            const identity = await api('/me');
+            const user = identity.user || {};
+            const username = user.sub || user.username || '';
+            $('context').textContent = identity.tenant?.name || (platformMode ? 'Software owner workspace' : 'ISP administration');
+            $('user-name').textContent = username;
+            $('user-name').title = username;
+            $('user-role').textContent = user.role === 'SUPER_ADMIN' ? 'Platform owner' : 'ISP administrator';
+            $('user-initials').textContent = initials(username);
+            if (identity.tenant) document.querySelectorAll('a[href^="/login.html"]').forEach(a => { a.href = '/login.html?isp=' + encodeURIComponent(identity.tenant.slug); });
+            event.target.reset();
+            $('login-screen').hidden = true; $('workspace').hidden = false;
+            view = 'overview'; offset = 0;
+            await load();
+            window.scrollTo(0, 0);
+            $('main').focus();
+        }
         catch (err) { $('login-error').textContent = err.message; } finally { submit.disabled = false; }
     });
-    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { view = b.dataset.view; offset = 0; load(); }));
+    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => {
+        const wasNavOpen = document.body.classList.contains('nav-open');
+        view = b.dataset.view; offset = 0; load();
+        if (wasNavOpen) { setNavOpen(false, false); $('page-title').focus(); }
+    }));
     $('change-password').addEventListener('click', () => modal('Change your password', 'You will need to sign in again after saving.', [field('current_password', 'Current password', 'password', { autocomplete: 'current-password' }), field('password', 'New password', 'password', { minLength: 12, maxLength: 72, autocomplete: 'new-password' })], async d => { await api('/password', 'POST', d); logout('Password changed. Sign in again.'); }, 'Change password'));
     $('close-invitation').addEventListener('click',()=>$('invitation-dialog').close());
     $('copy-invitation').addEventListener('click',async()=>{
@@ -648,4 +684,66 @@
     });
     $('logout').addEventListener('click', () => logout()); $('refresh').addEventListener('click', () => load());
     $('close-dialog').addEventListener('click', () => $('form-dialog').close()); $('form-dialog').addEventListener('cancel', e => { if (saving) e.preventDefault(); });
+
+    // Mobile navigation: off-canvas drawer with focus handling.
+    const mobileNav = window.matchMedia('(max-width: 1024px)');
+    let navReturnFocus = null;
+    function syncNavState() {
+        const closedOnMobile = mobileNav.matches && !document.body.classList.contains('nav-open');
+        const nav = $('side-nav');
+        if (!nav) return;
+        nav.inert = closedOnMobile;
+        if (closedOnMobile) nav.setAttribute('aria-hidden', 'true');
+        else nav.removeAttribute('aria-hidden');
+    }
+    function setNavOpen(open, restoreFocus = true) {
+        if (open === document.body.classList.contains('nav-open')) return;
+        const toggle = $('nav-toggle');
+        if (open) {
+            navReturnFocus = document.activeElement;
+            document.body.classList.add('nav-open');
+            if (toggle) toggle.setAttribute('aria-expanded', 'true');
+            syncNavState();
+            const first = document.querySelector('#side-nav nav button');
+            if (first) first.focus();
+        } else {
+            document.body.classList.remove('nav-open');
+            if (toggle) toggle.setAttribute('aria-expanded', 'false');
+            syncNavState();
+            const target = navReturnFocus && document.getElementById('side-nav').contains(navReturnFocus) ? toggle : navReturnFocus;
+            if (restoreFocus && target && typeof target.focus === 'function') target.focus();
+            navReturnFocus = null;
+        }
+    }
+    if ($('nav-toggle')) {
+        $('nav-toggle').addEventListener('click', () => setNavOpen(!document.body.classList.contains('nav-open')));
+        const scrim = document.querySelector('.nav-scrim');
+        if (scrim) scrim.addEventListener('click', () => setNavOpen(false));
+        document.addEventListener('keydown', event => {
+            if (!document.body.classList.contains('nav-open')) return;
+            if (event.key === 'Escape') { event.preventDefault(); setNavOpen(false); return; }
+            if (event.key !== 'Tab') return;
+            const focusable = [...document.querySelectorAll('#side-nav a[href], #side-nav button:not([disabled])')].filter(node => node.getClientRects().length > 0);
+            if (!focusable.length) return;
+            const first = focusable[0], last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        });
+        const onViewportChange = event => { if (!event.matches) setNavOpen(false, false); syncNavState(); };
+        if (mobileNav.addEventListener) mobileNav.addEventListener('change', onViewportChange);
+        else if (mobileNav.addListener) mobileNav.addListener(onViewportChange);
+    }
+    syncNavState();
+
+    const passwordToggle = $('toggle-password');
+    if (passwordToggle) {
+        const passwordInput = $('login-password') || $('login-form').elements.password;
+        passwordToggle.addEventListener('click', () => {
+            const show = passwordInput.type === 'password';
+            passwordInput.type = show ? 'text' : 'password';
+            passwordToggle.textContent = show ? 'Hide' : 'Show';
+            passwordToggle.setAttribute('aria-pressed', String(show));
+            passwordInput.focus();
+        });
+    }
 })();
