@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WebCom vs Splynx | ISP Billing System</title>
+    <meta name="description" content="WebCom vs Splynx for Kenyan MikroTik operators: deployment, M-Pesa support, hotspot vouchers, TR-069 and published pricing, reviewed 16 November 2026.">
+    <link rel="canonical" href="https://webcom.website/vs/splynx/">
+    <link rel="icon" type="image/svg+xml" href="/brand/webcom-mark.svg">
+    <meta name="theme-color" content="#0d242a">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="WebCom ISP Billing System">
+    <meta property="og:title" content="WebCom vs Splynx">
+    <meta property="og:description" content="A dated, sourced comparison of Splynx and WebCom for MikroTik operators: M-Pesa, hotspot vouchers, ACS and pricing.">
+    <meta property="og:url" content="https://webcom.website/vs/splynx/">
+    <meta property="og:image" content="https://webcom.website/brand/webcom-og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/vs/vs.css">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      "name": "WebCom vs Splynx",
+      "url": "https://webcom.website/vs/splynx/",
+      "description": "A dated comparison of Splynx and WebCom ISP Billing System for Kenyan MikroTik operators.",
+      "dateModified": "2026-11-16",
+      "isPartOf": { "@type": "WebSite", "name": "WebCom ISP Billing System", "url": "https://webcom.website/" },
+      "breadcrumb": {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Comparisons", "item": "https://webcom.website/vs/" },
+          { "@type": "ListItem", "position": 2, "name": "WebCom vs Splynx", "item": "https://webcom.website/vs/splynx/" }
+        ]
+      }
+    }
+    </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+    <div class="wrap header-inner">
+        <a class="brand" href="/vs/">
+            <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+            <span>WebCom<small>ISP Billing System</small></span>
+        </a>
+        <nav class="header-nav" aria-label="Primary">
+            <a href="/vs/">All comparisons</a>
+            <a class="nav-cta" href="#walkthrough">Book a walkthrough</a>
+        </nav>
+    </div>
+</header>
+
+<main id="main">
+    <div class="hero-band">
+        <div class="wrap hero">
+            <p class="eyebrow">WebCom vs Splynx</p>
+            <h1>WebCom <span class="versus">vs</span> Splynx</h1>
+            <p class="lede">
+                Splynx is a mature, broadly licensed ISP platform with a published USD price list
+                and a packaged Safaricom M-Pesa add-on. WebCom is a newer, self-hosted system built
+                around Kenyan mobile money, prepaid vouchers and MikroTik provisioning. Here is
+                where each one fits, with the facts we checked on 16 November 2026.
+            </p>
+            <p class="reviewed">Splynx sources reviewed 16 November 2026</p>
+            <div class="hero-links">
+                <a class="btn btn-primary" href="#walkthrough">Book a walkthrough</a>
+                <a class="btn btn-ghost" href="#pricing">Compare pricing models</a>
+            </div>
+        </div>
+    </div>
+
+    <section class="section" id="verdict">
+        <div class="wrap">
+            <h2>Short version</h2>
+            <div class="verdicts">
+                <div class="verdict">
+                    <p class="verdict-label">Splynx is the better fit when</p>
+                    <ul>
+                        <li>You want one licensed suite covering CRM, ticketing, scheduling, inventory, IPAM and monitoring.</li>
+                        <li>You prefer a published price list and calculator before you speak to anyone.</li>
+                        <li>You can work within a Paybill-only M-Pesa add-on.</li>
+                        <li>You want the option of on-premise hosting at the same hosting fee.</li>
+                        <li>You value a longer customer history and packaged support hours.</li>
+                    </ul>
+                </div>
+                <div class="verdict ours">
+                    <p class="verdict-label">WebCom is the better fit when</p>
+                    <ul>
+                        <li>M-Pesa STK Push and Paybill callbacks need to settle into invoices without manual entry.</li>
+                        <li>Hotspot vouchers, time and data packages, and expiry are core to your revenue.</li>
+                        <li>You want to own the server and the PostgreSQL database.</li>
+                        <li>You do not want a USD per-subscriber licence band on top of hosting.</li>
+                        <li>You run several ISP brands and need isolated tenants in one installation.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="compare">
+        <div class="wrap">
+            <h2>Side by side</h2>
+            <p class="section-intro">
+                Capabilities are described as of 16 November 2026. "Not listed" means we did not
+                find it in Splynx's public documentation; it is not a claim that Splynx cannot do it.
+            </p>
+            <div class="table-scroll">
+                <table class="compare">
+                    <thead>
+                        <tr>
+                            <th scope="col">What matters</th>
+                            <th scope="col">Splynx</th>
+                            <th scope="col" class="ours">WebCom</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">Deployment</th>
+                            <td data-label="Splynx">Cloud-hosted by default. On-premise is possible and, per the pricing page, "the same hosting fee applies". No offline mode listed.</td>
+                            <td data-label="WebCom" class="ours">Self-hosted Node.js and PostgreSQL on your own server, Docker host or systemd box. You keep the database and backups.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Licensing model</th>
+                            <td data-label="Splynx">Per active subscriber in bands, plus a maintenance band. One customer with 1-4 active services counts as one subscriber.</td>
+                            <td data-label="WebCom" class="ours">Quoted per deployment and configured in the platform console. No per-subscriber rate card is published.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">M-Pesa</th>
+                            <td data-label="Splynx">Safaricom M-PESA add-on using the Daraja C2B API. The docs state: "Splynx supports only the Paybill option as the payment option and does not support a Till Number." Per-partner credentials route different Paybills to different M-Pesa accounts.</td>
+                            <td data-label="WebCom" class="ours">Daraja STK Push and Paybill C2B callbacks, stored in a durable inbox before settlement, with source allowlists, status queries, statement import and audited exception handling.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Hotspot and vouchers</th>
+                            <td data-label="Splynx">Not listed as a Splynx module. The "Wi-Fi Hotspot" link in Splynx's navigation goes to powerlynx.app, a separate product with its own pricing.</td>
+                            <td data-label="WebCom" class="ours">Built in: voucher generation, AES-256-GCM encryption at rest, RouterOS provisioning queue, expiry worker and one-time credential disclosure on the captive portal.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">MikroTik provisioning</th>
+                            <td data-label="Splynx">Network management with IPv4/IPv6 IPAM, maps and monitoring is in the licence. Exact RouterOS provisioning scope should be confirmed on a call.</td>
+                            <td data-label="WebCom" class="ours">RouterOS v7 API provisioning for hotspot users and local PPPoE, with a reconciliation worker that retries failed commands and surfaces stuck jobs to the operator.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">PPPoE and RADIUS</th>
+                            <td data-label="Splynx">Network management is part of the licensed suite. RADIUS and PPPoE details are in its documentation but not itemised on the pricing page.</td>
+                            <td data-label="WebCom" class="ours">Local RouterOS PPPoE provisioning by default, or opt-in FreeRADIUS with accounting, NAS reboot recovery and per-service concurrency limits.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">TR-069 / ACS</th>
+                            <td data-label="Splynx">Paid add-on: $100/month per 1,000 devices, rising to $1,000/month for 10,000 devices. Not part of the base licence.</td>
+                            <td data-label="WebCom" class="ours">CPE inventory and a GenieACS integration kept as separate models, configured per ISP tenant. Not bundled into subscriber records.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Invoicing and ledger</th>
+                            <td data-label="Splynx">Billing, invoicing and payments are part of the licence, with accounting integrations sold as add-ons.</td>
+                            <td data-label="WebCom" class="ours">Immutable KES invoices with exact minor-unit arithmetic and tax basis points, receipt allocation, compensating reversals and an append-only audit trail.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Multiple ISPs</th>
+                            <td data-label="Splynx">One instance per operator. Multi-partner M-Pesa credentials let one instance route to different Paybills.</td>
+                            <td data-label="WebCom" class="ours">A platform console onboards ISP tenants into separate PostgreSQL schemas with their own administrators and invitations.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Currency</th>
+                            <td data-label="Splynx">One currency per instance in practice; the M-Pesa add-on offers a "Convert received funds to USD" toggle for USD instances.</td>
+                            <td data-label="WebCom" class="ours">KES-first invoicing and receipts, with tax held in basis points rather than rounded percentages.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <ul class="legend">
+                <li><b>Not listed</b> = absent from the public pages reviewed, not proof of absence.</li>
+                <li><b>Documented</b> = described by the vendor and linked in the sources below.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section class="section" id="pricing">
+        <div class="wrap">
+            <h2>Pricing models</h2>
+            <div class="price-grid">
+                <div class="price-card">
+                    <h3>Splynx, published 16 November 2026</h3>
+                    <p class="price-figure">$255 / month entry</p>
+                    <p>$220 licence for up to 400 subscribers plus $35 maintenance.</p>
+                    <p>Licence bands: $0.55 per subscriber for the first 1,000, $0.44 for 1,001-5,000, $0.33 for 5,001-10,000, $0.165 above 10,000. Maintenance runs from $35 to $1,000 depending on the subscriber band. Paying the licence yearly takes 10% off the licence.</p>
+                    <p>TR-069/ACS is separate at $100/month per 1,000 devices. Paid engineering is $70/hour.</p>
+                    <small>Source: splynx.com/pricing, checked 16 November 2026. Splynx can change this at any time.</small>
+                </div>
+                <div class="price-card ours">
+                    <h3>WebCom</h3>
+                    <p class="price-figure">Quoted per deployment</p>
+                    <p>WebCom pricing is quoted per deployment and configured in the platform console. There is no public rate card and no per-subscriber USD band.</p>
+                    <p>The quote depends on the number of ISP tenants, subscriber volume, how many routers you connect, whether you use RADIUS, and the support level you want.</p>
+                    <small>Ask for the quote during a walkthrough. We will not publish a number here that would not survive contact with your setup.</small>
+                </div>
+            </div>
+            <p class="note">
+                <strong>Like-for-like warning:</strong> a Splynx quote can include or exclude the
+                M-Pesa add-on, ACS, accounting integrations and hotspot via Powerlynx. Ask which
+                line items the number covers before comparing it with any other vendor.
+            </p>
+        </div>
+    </section>
+
+    <section class="section" id="fit">
+        <div class="wrap">
+            <h2>Where each one earns its place</h2>
+            <div class="prose">
+                <h3>Splynx strengths we do not dismiss</h3>
+                <ul>
+                    <li>A published, banded price list with a calculator. You can budget before a sales call.</li>
+                    <li>A broad licensed feature set: CRM, ticketing, scheduling, field service, inventory, IPAM, maps, monitoring, customer portal and mobile apps.</li>
+                    <li>M-Pesa is a packaged add-on with per-partner credentials and a documented portal payment path.</li>
+                    <li>On-premise hosting is allowed at the same hosting fee.</li>
+                    <li>Support hours are published, and the company has a longer customer history than WebCom.</li>
+                </ul>
+
+                <h3>Where WebCom is different</h3>
+                <ul>
+                    <li><strong>Mobile money is the centre, not an add-on.</strong> STK Push and Paybill C2B callbacks are stored durably before settlement, checked against source allowlists, and reconciled to invoices and receipts.</li>
+                    <li><strong>Vouchers are core.</strong> Hotspot voucher stock, encrypted credentials, provisioning and expiry are part of the product rather than a second platform.</li>
+                    <li><strong>Self-hosted by design.</strong> Your billing database sits on infrastructure you control, with documented backup and restore drills.</li>
+                    <li><strong>No per-subscriber USD licence.</strong> The commercial model is a deployment quote set in the platform console.</li>
+                    <li><strong>Isolated tenants.</strong> One installation can hold multiple ISP schemas with separate administrators, which suits a group or an operator reselling the platform.</li>
+                </ul>
+
+                <p>
+                    The honest summary: if you need a large, mature suite and a published unit price,
+                    Splynx is a reasonable shortlist entry. If your revenue is prepaid vouchers and
+                    M-Pesa in Kenya, and you want the billing database on your own box, WebCom is
+                    built for that job.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <section class="section sources" id="sources">
+        <div class="wrap">
+            <h2>Sources</h2>
+            <p>All pages accessed 16 November 2026. Listed prices and capabilities can change after that date.</p>
+            <ul>
+                <li><a href="https://splynx.com/pricing/" rel="noopener noreferrer">splynx.com/pricing</a> - entry plan, licence and maintenance bands, ACS add-on, support hours, add-on list.</li>
+                <li><a href="https://wiki.splynx.com/addons_modules/safaricom-mpesa" rel="noopener noreferrer">wiki.splynx.com/addons_modules/safaricom-mpesa</a> - Paybill-only statement, Daraja C2B, per-partner credentials, USD conversion toggle.</li>
+                <li><a href="https://docs.splynx.com/payment_systems" rel="noopener noreferrer">docs.splynx.com/payment_systems</a> - documented payment gateways.</li>
+                <li><a href="https://splynx.com/tr069-acs/" rel="noopener noreferrer">splynx.com/tr069-acs</a> - TR-069/ACS add-on.</li>
+                <li><a href="https://powerlynx.app" rel="noopener noreferrer">powerlynx.app</a> - the separate hotspot product linked from Splynx's navigation.</li>
+            </ul>
+        </div>
+    </section>
+
+    <div class="cta-band" id="walkthrough">
+        <div class="wrap cta">
+            <div>
+                <h2>Book a walkthrough</h2>
+                <p>
+                    Bring your packages, router models and price list. We will show a subscriber
+                    paying by M-Pesa, a voucher being provisioned, an invoice being issued and the
+                    operator console. Pricing is quoted per deployment and set in the platform
+                    console.
+                </p>
+            </div>
+            <div class="cta-actions">
+                <a class="btn btn-primary" href="mailto:webcom146@gmail.com?subject=WebCom%20vs%20Splynx%20walkthrough">Email webcom146@gmail.com</a>
+                <a class="btn btn-ghost" href="https://wa.me/254718279984?text=Hello%20WebCom%2C%20I%20am%20comparing%20you%20with%20Splynx." rel="noopener">WhatsApp +254 718 279 984</a>
+                <p class="cta-fine">Tell us your subscriber count and router models.</p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<footer class="site-footer">
+    <div class="wrap footer-grid">
+        <div>
+            <a class="brand" href="/vs/">
+                <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+                <span>WebCom<small>ISP Billing System</small></span>
+            </a>
+            <p>Self-hosted billing and network operations for MikroTik operators, built around M-Pesa and prepaid vouchers.</p>
+        </div>
+        <nav class="footer-links" aria-label="Comparisons">
+            <a href="/vs/">All comparisons</a>
+            <a href="/vs/sonar/">vs Sonar</a>
+            <a href="/vs/powercode/">vs Powercode</a>
+            <a href="/vs/mikrotik-user-manager/">vs MikroTik User Manager</a>
+            <a href="/vs/visp/">vs VISP</a>
+        </nav>
+        <p class="footer-legal">
+            Splynx is a trademark of its owner and is named only to identify the product compared.
+            Statements describe public documentation reviewed on 16 November 2026 and may change.
+            WebCom pricing is quoted per deployment and configured in the platform console.
+        </p>
+    </div>
+</footer>
+</body>
+</html>

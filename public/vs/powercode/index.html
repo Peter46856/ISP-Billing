@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WebCom vs Powercode | ISP Billing System</title>
+    <meta name="description" content="WebCom vs Powercode (Command, Link, Atlas) for MikroTik ISPs: self-hosting, licence check-in, M-Pesa, hotspot and pricing, reviewed 15 November 2026.">
+    <link rel="canonical" href="https://webcom.website/vs/powercode/">
+    <link rel="icon" type="image/svg+xml" href="/brand/webcom-mark.svg">
+    <meta name="theme-color" content="#0d242a">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="WebCom ISP Billing System">
+    <meta property="og:title" content="WebCom vs Powercode">
+    <meta property="og:description" content="A dated, sourced comparison of Powercode and WebCom for MikroTik operators: self-hosting, M-Pesa, prepaid hotspot and pricing.">
+    <meta property="og:url" content="https://webcom.website/vs/powercode/">
+    <meta property="og:image" content="https://webcom.website/brand/webcom-og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/vs/vs.css">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      "name": "WebCom vs Powercode",
+      "url": "https://webcom.website/vs/powercode/",
+      "description": "A dated comparison of Powercode and WebCom ISP Billing System for MikroTik operators.",
+      "dateModified": "2026-11-16",
+      "isPartOf": { "@type": "WebSite", "name": "WebCom ISP Billing System", "url": "https://webcom.website/" },
+      "breadcrumb": {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Comparisons", "item": "https://webcom.website/vs/" },
+          { "@type": "ListItem", "position": 2, "name": "WebCom vs Powercode", "item": "https://webcom.website/vs/powercode/" }
+        ]
+      }
+    }
+    </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+    <div class="wrap header-inner">
+        <a class="brand" href="/vs/">
+            <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+            <span>WebCom<small>ISP Billing System</small></span>
+        </a>
+        <nav class="header-nav" aria-label="Primary">
+            <a href="/vs/">All comparisons</a>
+            <a class="nav-cta" href="#walkthrough">Book a walkthrough</a>
+        </nav>
+    </div>
+</header>
+
+<main id="main">
+    <div class="hero-band">
+        <div class="wrap hero">
+            <p class="eyebrow">WebCom vs Powercode</p>
+            <h1>WebCom <span class="versus">vs</span> Powercode</h1>
+            <p class="lede">
+                Powercode is a self-hosted BSS/OSS with serious billing depth and RouterOS
+                documentation written at the level of individual actions. In July 2026 it renamed
+                its products Command, Link and Atlas. It publishes no price list, and its public
+                documentation does not describe M-Pesa or a prepaid hotspot workflow. WebCom is
+                built the other way round: mobile money and vouchers first.
+            </p>
+            <p class="reviewed">Powercode sources reviewed 15 November 2026</p>
+            <div class="hero-links">
+                <a class="btn btn-primary" href="#walkthrough">Book a walkthrough</a>
+                <a class="btn btn-ghost" href="#pricing">Compare pricing models</a>
+            </div>
+        </div>
+    </div>
+
+    <section class="section" id="verdict">
+        <div class="wrap">
+            <h2>Short version</h2>
+            <div class="verdicts">
+                <div class="verdict">
+                    <p class="verdict-label">Powercode is the better fit when</p>
+                    <ul>
+                        <li>You have in-house operations staff and want to run the platform on your own Linux hardware.</li>
+                        <li>You need deep billing rules: tax zones, late fees, payment plans, dunning and QuickBooks.</li>
+                        <li>You want a documented REST API and an external FreeRADIUS you control.</li>
+                        <li>Your billing and collection already run through US card and ACH processors.</li>
+                        <li>You do not need prepaid hotspot vouchers or mobile money in the billing system.</li>
+                    </ul>
+                </div>
+                <div class="verdict ours">
+                    <p class="verdict-label">WebCom is the better fit when</p>
+                    <ul>
+                        <li>M-Pesa must reconcile into invoices without manual entry.</li>
+                        <li>Hotspot vouchers and time or data packages are core revenue.</li>
+                        <li>You do not want the platform to depend on a vendor licence check-in.</li>
+                        <li>You invoice in KES with an immutable receipt and allocation ledger.</li>
+                        <li>You want to serve several ISP tenants from one installation.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="compare">
+        <div class="wrap">
+            <h2>Side by side</h2>
+            <p class="section-intro">
+                Capabilities are described as of 15 November 2026. "Not listed" means we did not
+                find it in Powercode's public wiki or product pages; it is not a claim that Powercode
+                cannot do it.
+            </p>
+            <div class="table-scroll">
+                <table class="compare">
+                    <thead>
+                        <tr>
+                            <th scope="col">What matters</th>
+                            <th scope="col">Powercode</th>
+                            <th scope="col" class="ours">WebCom</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">Product family</th>
+                            <td data-label="Powercode">Renamed on 1 July 2026: Command (BSS/OSS), Link (edge DHCP and monitoring, replacing VMU/BMU) and Atlas (outside plant, in development). Bertram Communications, Wisconsin, founded 2002.</td>
+                            <td data-label="WebCom" class="ours">One product: WebCom ISP Billing System, with an operator console, a platform console for tenants and a subscriber portal.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Deployment</th>
+                            <td data-label="Powercode">Self-hosted on customer hardware, datacentre, colo or cloud. Ubuntu 22.04 for the virtual BMU, CentOS 7 for v19 and later. Requires daily outbound access to Powercode licence servers; the MLA says access is suspended if the check-in fails.</td>
+                            <td data-label="WebCom" class="ours">Self-hosted Node.js and PostgreSQL with no vendor licence check-in. Docker Compose, systemd and PM2 are documented.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">M-Pesa</th>
+                            <td data-label="Powercode">Not listed. No M-Pesa, Daraja, STK Push, PayBill or C2B reference in the public wiki or product pages. Documented processors are Stripe V2, ACH and eCheck; M-Pesa needs custom work against the REST API.</td>
+                            <td data-label="WebCom" class="ours">Daraja STK Push and Paybill C2B callbacks, durable inbox, source allowlists, status queries, statement import and reconciliation to invoices and receipts.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Hotspot and vouchers</th>
+                            <td data-label="Powercode">No hotspot server, captive portal, voucher or User Manager automation is documented. A "Hotspot" licence class is mentioned as charged daily, but no prepaid workflow is described.</td>
+                            <td data-label="WebCom" class="ours">Voucher generation, encrypted credentials, RouterOS provisioning, expiry worker, captive portal and one-time credential disclosure.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">MikroTik RouterOS</th>
+                            <td data-label="Powercode">Documented at action level: DHCP servers, networks, leases and options, simple queues, filter and NAT rules, address lists and delinquency redirect. Needs an account with administrator access and API enabled. A Virtual BMU is required for SNMP.</td>
+                            <td data-label="WebCom" class="ours">RouterOS v7 API for hotspot users and local PPPoE, with a provisioning queue, retries and stuck-job visibility in the admin console.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">PPPoE and RADIUS</th>
+                            <td data-label="Powercode">External FreeRADIUS on MySQL, run by the operator. Powercode pushes reply attributes, user groups and status-based attributes. No CoA, PPPoE provisioning or PPP secret management documented.</td>
+                            <td data-label="WebCom" class="ours">Local RouterOS PPPoE by default, or opt-in FreeRADIUS with accounting, CoA-driven session control and per-service concurrency limits.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">TR-069 / ACS</th>
+                            <td data-label="Powercode">Not listed. No TR-069, CWMP or ACS documentation. Equipment features cover inventory, DHCP logs, NETCONF switches and several vendor integrations.</td>
+                            <td data-label="WebCom" class="ours">CPE inventory plus a GenieACS integration kept as separate models, configured per ISP tenant.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Invoicing and ledger</th>
+                            <td data-label="Powercode">Recurring invoicing, autopay, card retries, late fees, cut-off days, payment plans, QuickBooks and tax zones by tax type. Proration is documented only for the first pre-install to active transition.</td>
+                            <td data-label="WebCom" class="ours">Immutable KES invoices with exact minor-unit arithmetic and tax basis points, receipt allocation, compensating reversals and append-only audit.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Multiple ISPs</th>
+                            <td data-label="Powercode">Multibranding adds portal URLs, logos and branded email, but not separate gateways or reporting. The Master License Agreement we reviewed (section 3.1(ix)) bars operating a service bureau for third parties.</td>
+                            <td data-label="WebCom" class="ours">Schema-isolated ISP tenants with separate administrators, settings and data, created from the platform console.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Currency</th>
+                            <td data-label="Powercode">One currency symbol setting. No multi-currency or FX listed, while the licence itself is billed in USD.</td>
+                            <td data-label="WebCom" class="ours">KES-first invoicing, with tax in basis points and no vendor licence billed per subscriber.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <ul class="legend">
+                <li><b>Not listed</b> = absent from the public pages reviewed, not proof of absence.</li>
+                <li><b>Documented</b> = described by the vendor and linked in the sources below.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section class="section" id="pricing">
+        <div class="wrap">
+            <h2>Pricing models</h2>
+            <div class="price-grid">
+                <div class="price-card">
+                    <h3>Powercode, checked 15 November 2026</h3>
+                    <p class="price-figure">No public price list</p>
+                    <p>The pricing, features and setup pages returned 404 on the review date. The Master License Agreement sets the basis: monthly cost per subscriber multiplied by the highest daily total of billable accounts in the previous month, invoiced on the 1st and due by 10:00 CST on the 10th.</p>
+                    <p>Late payment draws 1.5% monthly interest and can suspend access. Link Advanced is a contact-sales add-on; implementation and training are billed per Service Order.</p>
+                    <small>We deliberately do not quote the widely repeated 2019 third-party per-subscriber figures: we could not verify them as current.</small>
+                </div>
+                <div class="price-card ours">
+                    <h3>WebCom</h3>
+                    <p class="price-figure">Quoted per deployment</p>
+                    <p>WebCom pricing is quoted per deployment and configured in the platform console. There is no public rate card and no per-subscriber licence.</p>
+                    <p>What drives the quote: ISP tenants, subscriber volume, routers connected, RADIUS use and support level.</p>
+                    <small>Ask for the quote during a walkthrough.</small>
+                </div>
+            </div>
+            <p class="note">
+                <strong>Ask about licence check-in.</strong> If a self-hosted platform must reach a
+                vendor server every day to keep working, that is an operational risk worth pricing
+                in. WebCom has no such check.
+            </p>
+        </div>
+    </section>
+
+    <section class="section" id="fit">
+        <div class="wrap">
+            <h2>Where each one earns its place</h2>
+            <div class="prose">
+                <h3>Powercode strengths we do not dismiss</h3>
+                <ul>
+                    <li>MikroTik integration is documented at action level, with a blunt warning to back up before activation.</li>
+                    <li>Billing is described operationally, including tax zones, late fees, payment plans and QuickBooks.</li>
+                    <li>Self-hosted data plus a REST API and operator-run FreeRADIUS leave room for integration.</li>
+                    <li>The company has been selling to ISPs since 2002 and has a longer track record than WebCom.</li>
+                </ul>
+
+                <h3>Where WebCom is different</h3>
+                <ul>
+                    <li><strong>Collection matches the market.</strong> M-Pesa is the primary path, not a custom REST project.</li>
+                    <li><strong>Prepaid is built in.</strong> Vouchers, packages and expiry are product features.</li>
+                    <li><strong>No licence check-in.</strong> Your installation does not stop working because a vendor server is unreachable.</li>
+                    <li><strong>Tenant isolation instead of multibranding.</strong> Separate schemas and administrators make resale practical.</li>
+                    <li><strong>No per-subscriber licence.</strong> One quote per deployment, set in the platform console.</li>
+                </ul>
+
+                <p>
+                    The honest summary: Powercode's billing engine is deeper than ours and its
+                    RouterOS wiki is unusually concrete. If you already run it and your payments come
+                    from cards and ACH, moving would be a downgrade in several areas. If your
+                    collections are M-Pesa and your product is prepaid, the fit is weak enough that
+                    the migration cost deserves scrutiny.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <section class="section sources" id="sources">
+        <div class="wrap">
+            <h2>Sources</h2>
+            <p>All pages accessed 15 November 2026. The pricing, features, setup and MLA links on the live site returned 404 on that date, so the agreement is cited from the Internet Archive.</p>
+            <ul>
+                <li><a href="https://powercode.com/" rel="noopener noreferrer">powercode.com</a> - product family, company history, contact details.</li>
+                <li><a href="https://powercode.com/command" rel="noopener noreferrer">powercode.com/command</a> and <a href="https://powercode.com/link" rel="noopener noreferrer">/link</a> - Command and Link scope.</li>
+                <li><a href="https://powercode.com/eol" rel="noopener noreferrer">powercode.com/eol</a> - BMU/VMU end-of-life and Link replacement.</li>
+                <li><a href="https://wiki.powercode.com/" rel="noopener noreferrer">wiki.powercode.com</a> - bmu/mikrotik, bmu/link-bmu, network/mysql-freeradius, items/taxes, config/multibranding, billing-2/billing-options, documentation/rest-api.</li>
+                <li><a href="https://web.archive.org/web/20260513221131/https://powercode.com/docs/mla.html" rel="noopener noreferrer">Powercode Master License Agreement (archived 13 May 2026)</a> - licence check-in, billing basis, service-bureau restriction, support hours.</li>
+            </ul>
+        </div>
+    </section>
+
+    <div class="cta-band" id="walkthrough">
+        <div class="wrap cta">
+            <div>
+                <h2>Book a walkthrough</h2>
+                <p>
+                    Bring your packages and router models. We will show an M-Pesa payment settling
+                    to an invoice, a voucher being provisioned, and the audit trail behind a
+                    correction. Pricing is quoted per deployment and set in the platform console.
+                </p>
+            </div>
+            <div class="cta-actions">
+                <a class="btn btn-primary" href="mailto:webcom146@gmail.com?subject=WebCom%20vs%20Powercode%20walkthrough">Email webcom146@gmail.com</a>
+                <a class="btn btn-ghost" href="https://wa.me/254718279984?text=Hello%20WebCom%2C%20I%20am%20comparing%20you%20with%20Powercode." rel="noopener">WhatsApp +254 718 279 984</a>
+                <p class="cta-fine">Tell us your subscriber count and router models.</p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<footer class="site-footer">
+    <div class="wrap footer-grid">
+        <div>
+            <a class="brand" href="/vs/">
+                <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+                <span>WebCom<small>ISP Billing System</small></span>
+            </a>
+            <p>Self-hosted billing and network operations for MikroTik operators, built around M-Pesa and prepaid vouchers.</p>
+        </div>
+        <nav class="footer-links" aria-label="Comparisons">
+            <a href="/vs/">All comparisons</a>
+            <a href="/vs/splynx/">vs Splynx</a>
+            <a href="/vs/sonar/">vs Sonar</a>
+            <a href="/vs/mikrotik-user-manager/">vs MikroTik User Manager</a>
+            <a href="/vs/visp/">vs VISP</a>
+        </nav>
+        <p class="footer-legal">
+            Powercode, Command, Link and Atlas are trademarks of their owner and are named only to
+            identify the product compared. Statements describe public documentation reviewed on
+            15 November 2026 and may change. WebCom pricing is quoted per deployment and configured
+            in the platform console.
+        </p>
+    </div>
+</footer>
+</body>
+</html>

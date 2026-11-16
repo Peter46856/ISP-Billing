@@ -215,6 +215,14 @@ async function main() {
             assert(text.includes('WebCom'), 'unexpected admin page content');
         });
 
+        await run('comparison pages are served', async () => {
+            const res = await fetch(`${baseUrl}/vs/`);
+            assert(res.status === 200, `expected 200, received ${res.status}`);
+            assert((res.headers.get('content-type') || '').includes('text/html'), 'not an HTML response');
+            const text = await res.text();
+            assert(text.includes('WebCom vs the alternatives'), 'unexpected comparison hub content');
+        });
+
         const token = config.ops.healthToken;
         await run('metrics requires the ops token', async () => {
             const res = await fetch(`${baseUrl}/metrics`);

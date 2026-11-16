@@ -41,11 +41,11 @@ npm audit --omit=dev
 
 Expected:
 
-- `39 passed, 1 skipped` suites, `413 passed, 6 skipped` tests.
+- `45 passed, 1 skipped` suites, `562 passed, 9 skipped` tests.
 - ESLint exits `0`.
 - Audit reports `found 0 vulnerabilities`.
 
-The 6 skipped tests are the real-Postgres integration suite; the next command
+The 9 skipped tests are the real-Postgres integration suite; the next command
 runs them.
 
 ### Real-Postgres integration tests
@@ -60,12 +60,13 @@ $env:TEST_DATABASE_URL = node -e "const c=require('./config/env').db; const u=ne
 npm run test:integration
 ```
 
-Expected: **6 passed**, covering:
+Expected: **9 passed**, covering:
 
 - migrations apply in order, are idempotent, and reject checksum drift;
 - retention deletes only old terminal rows (payment events, provisioning jobs,
   audit logs);
 - a zero-day retention window deletes nothing;
+- receipt and allocation reversals behave correctly against real Postgres;
 - the backup script dumps, verifies with `pg_restore -l`, and writes a
   `.sha256` sidecar.
 
@@ -79,7 +80,7 @@ directory.
 npm run test:coverage
 ```
 
-Expected: `547 passed` when `TEST_DATABASE_URL` is set (`538 passed, 9 skipped` without it), and coverage at or above:
+Expected: `571 passed` when `TEST_DATABASE_URL` is set (`562 passed, 9 skipped` without it), and coverage at or above:
 
 | Metric | Gate |
 |---|---|
@@ -140,8 +141,9 @@ npm run test:smoke
 
 It boots the real server on `SMOKE_PORT` (default `14002`) with background
 workers disabled, checks health, auth boundaries, stable error codes,
-request-id handling, security headers and admin-portal serving, then shuts the
-server down. It prints `PASS`/`FAIL` per check and exits non-zero on failure.
+request-id handling, security headers, admin-portal serving and the `/vs/`
+comparison hub, then shuts the server down. It prints `PASS`/`FAIL` per check
+and exits non-zero on failure.
 The database must be running (`npm run db:start:local`); the script never
 touches the normal development server on `PORT`.
 
@@ -292,7 +294,7 @@ gh run watch
 gh run view --log-failed
 ```
 
-The `CI / test` job must run 45 suites / 547 tests (integration included), the
+The `CI / test` job must run 46 suites / 571 tests (integration included), the
 audit gate, lint, and upload the coverage artifact. See
 [`go-live-checklist.md`](go-live-checklist.md) §6 for branch protection and
 common failures.
@@ -303,11 +305,12 @@ common failures.
 
 | Level | Pass means |
 |---|---|
-| Unit | 538 pass, 9 integration skipped, lint clean, audit 0 |
+| Unit | 562 pass, 9 integration skipped, lint clean, audit 0 |
 | Integration | 9 pass against real Postgres, throwaway schema removed |
-| Coverage | 547 pass and all four thresholds met |
+| Coverage | 571 pass and all four thresholds met |
 | Preflight | 0 failures; warnings only for genuinely unconfigured externals |
 | Smoke | `/health` 200, token routes 200/401 correctly, 404/400 codes and request id correct |
+| Public pages | six `/vs/` pages return 200 with canonical/OG metadata, dated sources and no banned claims |
 | Backup | dump + sidecar created, read-back verification succeeded |
 | Staging | all five drills recorded in the evidence log |
 | CI | green required check on `master` |

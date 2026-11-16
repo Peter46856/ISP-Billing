@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WebCom vs VISP | ISP Billing System</title>
+    <meta name="description" content="WebCom vs VISP (visp.net) for MikroTik operators: hosted HyperRADIUS, hotspot runbooks, M-Pesa, ACS and per-subscriber pricing, reviewed 16 November 2026.">
+    <link rel="canonical" href="https://webcom.website/vs/visp/">
+    <link rel="icon" type="image/svg+xml" href="/brand/webcom-mark.svg">
+    <meta name="theme-color" content="#0d242a">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="WebCom ISP Billing System">
+    <meta property="og:title" content="WebCom vs VISP">
+    <meta property="og:description" content="A dated, sourced comparison of VISP and WebCom for MikroTik operators: hotspot, RADIUS, M-Pesa and pricing.">
+    <meta property="og:url" content="https://webcom.website/vs/visp/">
+    <meta property="og:image" content="https://webcom.website/brand/webcom-og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/vs/vs.css">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      "name": "WebCom vs VISP",
+      "url": "https://webcom.website/vs/visp/",
+      "description": "A dated comparison of VISP and WebCom ISP Billing System for MikroTik operators.",
+      "dateModified": "2026-11-16",
+      "isPartOf": { "@type": "WebSite", "name": "WebCom ISP Billing System", "url": "https://webcom.website/" },
+      "breadcrumb": {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Comparisons", "item": "https://webcom.website/vs/" },
+          { "@type": "ListItem", "position": 2, "name": "WebCom vs VISP", "item": "https://webcom.website/vs/visp/" }
+        ]
+      }
+    }
+    </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+    <div class="wrap header-inner">
+        <a class="brand" href="/vs/">
+            <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+            <span>WebCom<small>ISP Billing System</small></span>
+        </a>
+        <nav class="header-nav" aria-label="Primary">
+            <a href="/vs/">All comparisons</a>
+            <a class="nav-cta" href="#walkthrough">Book a walkthrough</a>
+        </nav>
+    </div>
+</header>
+
+<main id="main">
+    <div class="hero-band">
+        <div class="wrap hero">
+            <p class="eyebrow">WebCom vs VISP</p>
+            <h1>WebCom <span class="versus">vs</span> VISP</h1>
+            <p class="lede">
+                VISP (visp.net) is a hosted ISP billing platform with HyperRADIUS and unusually
+                practical MikroTik help articles: hotspot, PPPoE, walled-garden domains and a
+                generated login page. Its pricing is USD per subscriber with a monthly minimum.
+                M-Pesa is not listed anywhere in its public help centre. WebCom starts from the
+                Kenyan collection problem instead.
+            </p>
+            <p class="reviewed">VISP sources reviewed 16 November 2026</p>
+            <div class="hero-links">
+                <a class="btn btn-primary" href="#walkthrough">Book a walkthrough</a>
+                <a class="btn btn-ghost" href="#pricing">Compare pricing models</a>
+            </div>
+        </div>
+    </div>
+
+    <section class="section" id="verdict">
+        <div class="wrap">
+            <h2>Short version</h2>
+            <div class="verdicts">
+                <div class="verdict">
+                    <p class="verdict-label">VISP is the better fit when</p>
+                    <ul>
+                        <li>You want a hosted platform and hosted RADIUS rather than running a server.</li>
+                        <li>You want step-by-step MikroTik hotspot and PPPoE runbooks to follow.</li>
+                        <li>Card payments and Avalara tax handling fit your billing.</li>
+                        <li>You are comfortable with USD per-subscriber pricing and a $250 monthly minimum.</li>
+                        <li>You want a published onboarding and money-back commitment.</li>
+                    </ul>
+                </div>
+                <div class="verdict ours">
+                    <p class="verdict-label">WebCom is the better fit when</p>
+                    <ul>
+                        <li>M-Pesa is how your subscribers actually pay.</li>
+                        <li>You invoice in KES and need reconcilable receipts.</li>
+                        <li>You want the billing database on your own server.</li>
+                        <li>You prefer a per-deployment quote to a USD subscriber minimum.</li>
+                        <li>You need isolated tenants for several ISP brands.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="compare">
+        <div class="wrap">
+            <h2>Side by side</h2>
+            <p class="section-intro">
+                Capabilities are described as of 16 November 2026. "Not listed" means we did not
+                find it in VISP's public site or help centre; it is not a claim that VISP cannot do
+                it.
+            </p>
+            <div class="table-scroll">
+                <table class="compare">
+                    <thead>
+                        <tr>
+                            <th scope="col">What matters</th>
+                            <th scope="col">VISP</th>
+                            <th scope="col" class="ours">WebCom</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">Company and focus</th>
+                            <td data-label="VISP">Visp.net, Inc. Markets "The Ultimate ISP Billing Solution" and WISP billing, with contact details and support based in the United States.</td>
+                            <td data-label="WebCom" class="ours">A self-hosted system for MikroTik operators, with M-Pesa and prepaid vouchers as primary revenue paths.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Deployment</th>
+                            <td data-label="VISP">Vendor-hosted: "fully managed-hosted Radius", "no proprietary hardware". No self-hosted option is listed on the pricing page.</td>
+                            <td data-label="WebCom" class="ours">Self-hosted Node.js and PostgreSQL on your server, with no vendor-hosted dependency.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Hotspot</th>
+                            <td data-label="VISP">Listed as an "Integrated Hotspot Solution" and documented in detail: RouterOS reset and upgrade, hotspot wizard, RADIUS accounting profile, MAC and HTTP-CHAP/PAP logins, walled-garden entries and a generated login.html.</td>
+                            <td data-label="WebCom" class="ours">Voucher packages, encrypted credentials, provisioning through the RouterOS API, expiry, and a subscriber captive portal.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">PPPoE and RADIUS</th>
+                            <td data-label="VISP">PPPoE runbook with PAP/CHAP and RADIUS accounting. Hosted HyperRADIUS publishes fixed server addresses and ports 1645/1646, plus CoA on 3799 for live disconnects and speed changes, limited to hotspot and PPPoE.</td>
+                            <td data-label="WebCom" class="ours">Local RouterOS PPPoE by default, or opt-in FreeRADIUS with a private bridge, accounting, reboot recovery and per-service concurrency limits.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">M-Pesa</th>
+                            <td data-label="VISP">Not listed. The payment references we found are card-gateway oriented, including secure.nmi.com in the hotspot walled garden. No Safaricom, Daraja or mobile-money page appears in the help centre or pricing page.</td>
+                            <td data-label="WebCom" class="ours">Daraja STK Push and Paybill C2B, durable inbox, source allowlists, status queries, statement import and reconciliation to invoices and receipts.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Invoicing and tax</th>
+                            <td data-label="VISP">Automated billing and invoicing, payment enforcement, self-service portal and an Avalara integration marketed for tax compliance.</td>
+                            <td data-label="WebCom" class="ours">Immutable KES invoices with tax in basis points, receipts, allocation, compensating reversals, dunning and renewal billing runs.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">TR-069 / ACS</th>
+                            <td data-label="VISP">Not listed. No ACS add-on or line item appears among the included services on the pricing page.</td>
+                            <td data-label="WebCom" class="ours">CPE inventory plus a GenieACS integration kept as separate models, configured per ISP tenant.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Multiple ISPs</th>
+                            <td data-label="VISP">Location IDs restrict which packages appear at which site. A tenant model for serving separate ISPs is not listed.</td>
+                            <td data-label="WebCom" class="ours">A platform console creates schema-isolated ISP tenants with separate administrators and settings.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Network integrations</th>
+                            <td data-label="VISP">Preseem and Saisei integrations are listed for network monitoring and quality.</td>
+                            <td data-label="WebCom" class="ours">RouterOS v7 API provisioning, a NAS inventory, optional FreeRADIUS and a GenieACS integration. No Preseem or Saisei integration is claimed.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Currency</th>
+                            <td data-label="VISP">Pricing and contacts are USD and US-based. Support availability outside the United States is not stated on the pricing page.</td>
+                            <td data-label="WebCom" class="ours">KES-first invoicing with tax basis points, quoted per deployment in the platform console.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <ul class="legend">
+                <li><b>Not listed</b> = absent from the public pages reviewed, not proof of absence.</li>
+                <li><b>Documented</b> = described by the vendor and linked in the sources below.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section class="section" id="pricing">
+        <div class="wrap">
+            <h2>Pricing models</h2>
+            <div class="price-grid">
+                <div class="price-card">
+                    <h3>VISP, published 16 November 2026</h3>
+                    <p class="price-figure">$1.30 / subscriber / month</p>
+                    <p>$1.30 for 0-3,000 subscribers, $1.10 for 3,001-8,000, $0.80 for 8,001 and above.</p>
+                    <p>A $250 monthly minimum includes the first 192 subscribers. A $500 setup/onboarding deposit becomes credits after 30 days and is refundable within the first 30 days. VISP also advertises a 30-day money-back guarantee.</p>
+                    <small>Source: visp.net/pricing, checked 16 November 2026.</small>
+                </div>
+                <div class="price-card ours">
+                    <h3>WebCom</h3>
+                    <p class="price-figure">Quoted per deployment</p>
+                    <p>WebCom pricing is quoted per deployment and configured in the platform console. No public rate card and no USD subscriber minimum are published.</p>
+                    <p>What drives the quote: ISP tenants, subscriber volume, routers connected, RADIUS use and support level.</p>
+                    <small>Ask for the quote during a walkthrough.</small>
+                </div>
+            </div>
+            <p class="note">
+                <strong>Check what the minimum buys.</strong> A $250 monthly minimum is the real
+                entry cost for a small operator, regardless of the per-subscriber rate. Compare
+                that with a deployment quote based on your actual size.
+            </p>
+        </div>
+    </section>
+
+    <section class="section" id="fit">
+        <div class="wrap">
+            <h2>Where each one earns its place</h2>
+            <div class="prose">
+                <h3>VISP strengths we do not dismiss</h3>
+                <ul>
+                    <li>Explicit MikroTik hotspot and PPPoE runbooks, including walled-garden domains and a generated login page.</li>
+                    <li>Hosted HyperRADIUS with CoA-based disconnects and speed changes.</li>
+                    <li>Hotspot is listed as included rather than sold as a separate platform.</li>
+                    <li>Published per-subscriber bands, a stated minimum, a refundable onboarding deposit and a money-back window.</li>
+                    <li>Setup, training and ongoing coaching are part of the offer.</li>
+                </ul>
+
+                <h3>Where WebCom is different</h3>
+                <ul>
+                    <li><strong>M-Pesa is the collection path.</strong> Not a card gateway with mobile money left to custom work.</li>
+                    <li><strong>Self-hosted.</strong> The billing database and backups stay on your infrastructure.</li>
+                    <li><strong>No USD subscriber minimum.</strong> The price is a deployment quote, set in the platform console.</li>
+                    <li><strong>Tenant isolation.</strong> Separate schemas and administrators for multiple ISP brands.</li>
+                    <li><strong>Immutable finance records.</strong> Corrections are compensating entries with a reason, not edits to history.</li>
+                </ul>
+
+                <p>
+                    The honest summary: VISP looks strongest for a WISP that wants a hosted billing
+                    and RADIUS service, pays by card, and values a written hotspot runbook. For a
+                    Kenyan operator whose subscribers pay by M-Pesa, the missing mobile-money path is
+                    the deciding gap.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <section class="section sources" id="sources">
+        <div class="wrap">
+            <h2>Sources</h2>
+            <p>All pages accessed 16 November 2026. Prices and capabilities can change after that date.</p>
+            <ul>
+                <li><a href="https://visp.net/" rel="noopener noreferrer">visp.net</a> - positioning, navigation, contact details.</li>
+                <li><a href="https://visp.net/pricing/" rel="noopener noreferrer">visp.net/pricing</a> - subscriber bands, $250 minimum, $500 onboarding deposit, included services, uptime claim.</li>
+                <li><a href="https://visp.net/help_documentation/mikrotik-hotspot-configuration" rel="noopener noreferrer">visp.net - MikroTik hotspot configuration</a> - hotspot runbook, walled garden and login.html.</li>
+                <li><a href="https://visp.net/help_documentation/pppoe-configuration" rel="noopener noreferrer">visp.net - PPPoE configuration</a> - PPPoE runbook and suspended-subscriber redirect.</li>
+                <li><a href="https://visp.net/help_documentation/radius-configuration" rel="noopener noreferrer">visp.net - RADIUS configuration</a> - hosted RADIUS addresses and ports 1645/1646.</li>
+                <li><a href="https://visp.net/help_documentation/set-up-smartsession-authentication" rel="noopener noreferrer">visp.net - SmartSession authentication</a> - CoA on 3799, hotspot and PPPoE only.</li>
+                <li><a href="https://visp.net/integrate-avalara/" rel="noopener noreferrer">visp.net - Avalara integration</a> - tax compliance.</li>
+                <li><a href="https://visp.net/hyper-radius/" rel="noopener noreferrer">visp.net - HyperRADIUS</a> - hosted RADIUS product page.</li>
+            </ul>
+        </div>
+    </section>
+
+    <div class="cta-band" id="walkthrough">
+        <div class="wrap cta">
+            <div>
+                <h2>Book a walkthrough</h2>
+                <p>
+                    Bring your packages, router models and price list. We will show M-Pesa collection
+                    against an invoice, a voucher being provisioned, a receipt allocated and the
+                    operator console. Pricing is quoted per deployment and set in the platform
+                    console.
+                </p>
+            </div>
+            <div class="cta-actions">
+                <a class="btn btn-primary" href="mailto:webcom146@gmail.com?subject=WebCom%20vs%20VISP%20walkthrough">Email webcom146@gmail.com</a>
+                <a class="btn btn-ghost" href="https://wa.me/254718279984?text=Hello%20WebCom%2C%20I%20am%20comparing%20you%20with%20VISP." rel="noopener">WhatsApp +254 718 279 984</a>
+                <p class="cta-fine">Tell us your subscriber count and router models.</p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<footer class="site-footer">
+    <div class="wrap footer-grid">
+        <div>
+            <a class="brand" href="/vs/">
+                <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+                <span>WebCom<small>ISP Billing System</small></span>
+            </a>
+            <p>Self-hosted billing and network operations for MikroTik operators, built around M-Pesa and prepaid vouchers.</p>
+        </div>
+        <nav class="footer-links" aria-label="Comparisons">
+            <a href="/vs/">All comparisons</a>
+            <a href="/vs/splynx/">vs Splynx</a>
+            <a href="/vs/sonar/">vs Sonar</a>
+            <a href="/vs/powercode/">vs Powercode</a>
+            <a href="/vs/mikrotik-user-manager/">vs MikroTik User Manager</a>
+        </nav>
+        <p class="footer-legal">
+            VISP is a trademark of its owner and is named only to identify the product compared.
+            Statements describe public documentation reviewed on 16 November 2026 and may change.
+            WebCom pricing is quoted per deployment and configured in the platform console.
+        </p>
+    </div>
+</footer>
+</body>
+</html>

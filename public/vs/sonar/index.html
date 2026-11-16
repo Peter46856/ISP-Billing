@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WebCom vs Sonar | ISP Billing System</title>
+    <meta name="description" content="WebCom vs Sonar for MikroTik ISPs: billing depth, M-Pesa, prepaid hotspot, ACS and USD per-subscriber pricing, reviewed 15 November 2026.">
+    <link rel="canonical" href="https://webcom.website/vs/sonar/">
+    <link rel="icon" type="image/svg+xml" href="/brand/webcom-mark.svg">
+    <meta name="theme-color" content="#0d242a">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="WebCom ISP Billing System">
+    <meta property="og:title" content="WebCom vs Sonar">
+    <meta property="og:description" content="A dated, sourced comparison of Sonar and WebCom for MikroTik operators: M-Pesa, prepaid hotspot, ACS and pricing.">
+    <meta property="og:url" content="https://webcom.website/vs/sonar/">
+    <meta property="og:image" content="https://webcom.website/brand/webcom-og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/vs/vs.css">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      "name": "WebCom vs Sonar",
+      "url": "https://webcom.website/vs/sonar/",
+      "description": "A dated comparison of Sonar and WebCom ISP Billing System for MikroTik operators.",
+      "dateModified": "2026-11-16",
+      "isPartOf": { "@type": "WebSite", "name": "WebCom ISP Billing System", "url": "https://webcom.website/" },
+      "breadcrumb": {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Comparisons", "item": "https://webcom.website/vs/" },
+          { "@type": "ListItem", "position": 2, "name": "WebCom vs Sonar", "item": "https://webcom.website/vs/sonar/" }
+        ]
+      }
+    }
+    </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+    <div class="wrap header-inner">
+        <a class="brand" href="/vs/">
+            <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+            <span>WebCom<small>ISP Billing System</small></span>
+        </a>
+        <nav class="header-nav" aria-label="Primary">
+            <a href="/vs/">All comparisons</a>
+            <a class="nav-cta" href="#walkthrough">Book a walkthrough</a>
+        </nav>
+    </div>
+</header>
+
+<main id="main">
+    <div class="hero-band">
+        <div class="wrap hero">
+            <p class="eyebrow">WebCom vs Sonar</p>
+            <h1>WebCom <span class="versus">vs</span> Sonar</h1>
+            <p class="lede">
+                Sonar is a hosted operations platform for larger ISPs, with unusually detailed
+                billing and proration documentation and a published 99.99% availability target. Its
+                public material is written for 5,000-75,000 subscriber operators in the US and
+                Canada. WebCom is a smaller, self-hosted system aimed at Kenyan MikroTik operators
+                collecting M-Pesa. Different tools for different jobs - here are the facts.
+            </p>
+            <p class="reviewed">Sonar sources reviewed 15 November 2026</p>
+            <div class="hero-links">
+                <a class="btn btn-primary" href="#walkthrough">Book a walkthrough</a>
+                <a class="btn btn-ghost" href="#pricing">Compare pricing models</a>
+            </div>
+        </div>
+    </div>
+
+    <section class="section" id="verdict">
+        <div class="wrap">
+            <h2>Short version</h2>
+            <div class="verdicts">
+                <div class="verdict">
+                    <p class="verdict-label">Sonar is the better fit when</p>
+                    <ul>
+                        <li>You are above roughly 5,000 subscribers and want a vendor-hosted platform with a contracted availability target.</li>
+                        <li>Complex proration, multi-month billing, deposits and delinquency policy matter to you.</li>
+                        <li>You bill in USD or CAD through US and Canadian processors.</li>
+                        <li>You operate multiple companies or brands after acquisitions.</li>
+                        <li>You want vendor-run infrastructure, backups and SLA credits.</li>
+                    </ul>
+                </div>
+                <div class="verdict ours">
+                    <p class="verdict-label">WebCom is the better fit when</p>
+                    <ul>
+                        <li>M-Pesa is your main collection channel and you need it reconciled, not typed in by hand.</li>
+                        <li>Prepaid hotspot vouchers are a real revenue line.</li>
+                        <li>You invoice in KES and want the ledger on your own server.</li>
+                        <li>You want a per-deployment quote instead of a per-subscriber USD bill.</li>
+                        <li>You are smaller than Sonar's published ideal customer profile.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="compare">
+        <div class="wrap">
+            <h2>Side by side</h2>
+            <p class="section-intro">
+                Capabilities are described as of 15 November 2026. "Not listed" means we did not
+                find it in Sonar's public site or documentation; it is not a claim that Sonar cannot
+                do it.
+            </p>
+            <div class="table-scroll">
+                <table class="compare">
+                    <thead>
+                        <tr>
+                            <th scope="col">What matters</th>
+                            <th scope="col">Sonar</th>
+                            <th scope="col" class="ours">WebCom</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">Target operator</th>
+                            <td data-label="Sonar">Published ideal profile is 5,000-75,000 subscribers: tier 2 and tier 3 fibre, WISP, cable, MDU and VoIP operators. Customer references are US and Canadian.</td>
+                            <td data-label="WebCom" class="ours">Smaller MikroTik operators, including hotspot and prepaid voucher businesses, that need local payment collection first.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Deployment</th>
+                            <td data-label="Sonar">Vendor-hosted SaaS only. No self-hosted core or offline mode listed.</td>
+                            <td data-label="WebCom" class="ours">Self-hosted Node.js and PostgreSQL, with Docker Compose, systemd or PM2. You own the box, the database and the backups.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Availability commitment</th>
+                            <td data-label="Sonar">Published SLA: 99.99% monthly availability with per-minute credits on request. Weekly full and daily incremental backups plus offsite streaming copies.</td>
+                            <td data-label="WebCom" class="ours">No vendor SLA - you run the infrastructure. The app ships health checks, Prometheus metrics, a preflight check and documented backup and restore drills.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">M-Pesa</th>
+                            <td data-label="Sonar">Not listed. The documented processors are Authorize.net (deprecated), Bambora, BluePay, CardConnect (deprecated), PayGate, ProPay, Stripe (deprecated) and sonarPay, which is described as payment processing for the US and Canada. PayPal is one-time only.</td>
+                            <td data-label="WebCom" class="ours">Daraja STK Push and Paybill C2B callbacks in a durable inbox, source allowlists, status queries, statement import and audited exception handling. Airtel and card collection through an aggregator adapter, disabled until you configure it.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Prepaid hotspot and vouchers</th>
+                            <td data-label="Sonar">Not listed. The nearest mechanism is delinquency control: drop traffic or redirect to the portal. The docs say redirect works on HTTP traffic only, not HTTPS, and is "not a recommended access control method".</td>
+                            <td data-label="WebCom" class="ours">Voucher stock, time and data packages, encrypted credentials, RouterOS provisioning, expiry and a subscriber captive portal.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">MikroTik RouterOS</th>
+                            <td data-label="Sonar">Documented for RouterOS devices on MikroTik's long-term release tree only. Two modes: an inline device using api-ssl, address lists and queue trees; or a Sonar-controlled DHCP server checked every five minutes.</td>
+                            <td data-label="WebCom" class="ours">RouterOS v7 API integration for hotspot users and local PPPoE, with a provisioning queue, retries and stuck-job visibility.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">PPPoE and RADIUS</th>
+                            <td data-label="Sonar">FreeRADIUS is integrated, but the operator builds and runs it on Ubuntu 24.04 with MySQL and CoA on port 3799. RADIUS is not hosted by Sonar.</td>
+                            <td data-label="WebCom" class="ours">Local RouterOS PPPoE by default, or opt-in FreeRADIUS with a private HTTP bridge, accounting, stale-session recovery and per-service concurrency limits.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">TR-069 / ACS</th>
+                            <td data-label="Sonar">Not listed. TR-069 appears once in passing; device polling is SNMP and ICMP. No ACS product was found.</td>
+                            <td data-label="WebCom" class="ours">CPE inventory plus a GenieACS integration kept as separate models, so device data does not overwrite subscriber billing data.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Multiple companies</th>
+                            <td data-label="Sonar">Multiple companies per instance are documented for acquisitions, flanker brands and separate payment handling. Not documented as isolated per-tenant hosting for resale.</td>
+                            <td data-label="WebCom" class="ours">A platform console creates schema-isolated ISP tenants, each with its own administrator, settings and data.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Currency and tax</th>
+                            <td data-label="Sonar">Currency is an instance-level setting and "no currency conversion is performed within Sonar". Multi-jurisdiction tax handling and bilingual EN/FR invoices are documented.</td>
+                            <td data-label="WebCom" class="ours">KES-first invoices with exact minor-unit arithmetic and tax rates held in basis points.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <ul class="legend">
+                <li><b>Not listed</b> = absent from the public pages reviewed, not proof of absence.</li>
+                <li><b>Documented</b> = described by the vendor and linked in the sources below.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section class="section" id="pricing">
+        <div class="wrap">
+            <h2>Pricing models</h2>
+            <div class="price-grid">
+                <div class="price-card">
+                    <h3>Sonar, published 15 November 2026</h3>
+                    <p class="price-figure">$500 / month floor</p>
+                    <p>$1.25 per active subscriber for 1-5,000, $1.00 for 5,001-10,000, $0.75 for 10,001-50,000, custom above 50,000. Annual contract.</p>
+                    <p>The price page calls the figure an estimate; the final quote includes premium features and integrations. sonarPay and DataConnect are premium. An implementation fee is not listed.</p>
+                    <small>Source: sonar.software/pricing, checked 15 November 2026.</small>
+                </div>
+                <div class="price-card ours">
+                    <h3>WebCom</h3>
+                    <p class="price-figure">Quoted per deployment</p>
+                    <p>WebCom pricing is quoted per deployment and configured in the platform console. There is no public rate card and no per-subscriber USD band.</p>
+                    <p>What drives the quote: number of ISP tenants, subscriber volume, routers connected, RADIUS use, and support level.</p>
+                    <small>Ask for the quote during a walkthrough.</small>
+                </div>
+            </div>
+            <p class="note">
+                <strong>Do the unit maths before you decide.</strong> A $500 monthly floor is
+                reasonable for an operator with thousands of subscribers and expensive for a small
+                one. WebCom's quote model exists so the price can match the deployment, but it also
+                means you must ask for a number - we will not hide behind the word "custom".
+            </p>
+        </div>
+    </section>
+
+    <section class="section" id="fit">
+        <div class="wrap">
+            <h2>Where each one earns its place</h2>
+            <div class="prose">
+                <h3>Sonar strengths we do not dismiss</h3>
+                <ul>
+                    <li>Billing behaviour is documented operationally: six proration toggles with formulas, multi-month billing, delinquency thresholds, auto-pay retries, deposits, reversals and refunds.</li>
+                    <li>The MikroTik and FreeRADIUS guides are specific: firmware caveats, api-ssl, queue structure, a known first-validation false negative.</li>
+                    <li>The price list, SLA targets and status page are published and checkable.</li>
+                    <li>Vendor-hosted operations with contracted availability suit an ISP that does not want to run billing infrastructure.</li>
+                </ul>
+
+                <h3>Where WebCom is different</h3>
+                <ul>
+                    <li><strong>Kenyan collection is the default path.</strong> M-Pesa STK and Paybill callbacks are settled through a durable inbox with reconciliation, not left for manual entry or custom API work.</li>
+                    <li><strong>Prepaid is a first-class product.</strong> Vouchers, packages, provisioning and expiry are part of the system.</li>
+                    <li><strong>No USD per-subscriber band.</strong> One deployment quote, configured in the platform console.</li>
+                    <li><strong>Your database stays yours.</strong> Self-hosting means no vendor dependency for access to billing records.</li>
+                    <li><strong>Tenant isolation for resale.</strong> Separate schemas and administrators, not just multiple company labels in one database.</li>
+                </ul>
+
+                <p>
+                    The honest summary: Sonar looks built for a larger, contract-billed ISP with
+                    US or Canadian payment rails. If that is you, it deserves a serious look. If
+                    your business is Kenyan prepaid and M-Pesa, the fit is weaker and the public
+                    documentation does not describe the flows you rely on.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <section class="section sources" id="sources">
+        <div class="wrap">
+            <h2>Sources</h2>
+            <p>All pages accessed 15 November 2026. Capabilities and prices can change after that date.</p>
+            <ul>
+                <li><a href="https://sonar.software/pricing" rel="noopener noreferrer">sonar.software/pricing</a> - monthly floor, subscriber bands, annual contract, estimate caveat.</li>
+                <li><a href="https://sonar.software/about-sonar" rel="noopener noreferrer">sonar.software/about-sonar</a> - target profile and customer base.</li>
+                <li><a href="https://sonar.software/legal/sla" rel="noopener noreferrer">sonar.software/legal/sla</a> - 99.99% availability target, credits and response targets.</li>
+                <li><a href="https://sonar.software/platform/billing" rel="noopener noreferrer">sonar.software/platform/billing</a> - billing, tax, proration and multi-company features.</li>
+                <li><a href="https://docs.sonar.expert/networking/mikro-tik-integration-with-sonar" rel="noopener noreferrer">docs.sonar.expert/networking/mikro-tik-integration-with-sonar</a> - long-term firmware tree, api-ssl, address lists and queues.</li>
+                <li><a href="https://docs.sonar.expert/networking/mikro-tik-controlling-access" rel="noopener noreferrer">docs.sonar.expert/networking/mikro-tik-controlling-access</a> - delinquency redirect and its HTTP-only limitation.</li>
+                <li><a href="https://docs.sonar.expert/networking/free-radius-3-build-out-integration" rel="noopener noreferrer">docs.sonar.expert/networking/free-radius-3-build-out-integration</a> - operator-run FreeRADIUS 3 build.</li>
+                <li><a href="https://docs.sonar.expert/billing/how-sonar-prorates-billing" rel="noopener noreferrer">docs.sonar.expert/billing/how-sonar-prorates-billing</a> - proration toggles and formulas.</li>
+                <li><a href="https://docs.sonar.expert/billing/setting-up-bank-account-credit-card-processors" rel="noopener noreferrer">docs.sonar.expert/billing/setting-up-bank-account-credit-card-processors</a> - documented payment processors.</li>
+            </ul>
+        </div>
+    </section>
+
+    <div class="cta-band" id="walkthrough">
+        <div class="wrap cta">
+            <div>
+                <h2>Book a walkthrough</h2>
+                <p>
+                    See WebCom with your packages and routers: an M-Pesa payment, a voucher being
+                    provisioned, an invoice being issued, a receipt allocated and the operator
+                    console. Pricing is quoted per deployment and set in the platform console.
+                </p>
+            </div>
+            <div class="cta-actions">
+                <a class="btn btn-primary" href="mailto:webcom146@gmail.com?subject=WebCom%20vs%20Sonar%20walkthrough">Email webcom146@gmail.com</a>
+                <a class="btn btn-ghost" href="https://wa.me/254718279984?text=Hello%20WebCom%2C%20I%20am%20comparing%20you%20with%20Sonar." rel="noopener">WhatsApp +254 718 279 984</a>
+                <p class="cta-fine">Tell us your subscriber count and router models.</p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<footer class="site-footer">
+    <div class="wrap footer-grid">
+        <div>
+            <a class="brand" href="/vs/">
+                <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+                <span>WebCom<small>ISP Billing System</small></span>
+            </a>
+            <p>Self-hosted billing and network operations for MikroTik operators, built around M-Pesa and prepaid vouchers.</p>
+        </div>
+        <nav class="footer-links" aria-label="Comparisons">
+            <a href="/vs/">All comparisons</a>
+            <a href="/vs/splynx/">vs Splynx</a>
+            <a href="/vs/powercode/">vs Powercode</a>
+            <a href="/vs/mikrotik-user-manager/">vs MikroTik User Manager</a>
+            <a href="/vs/visp/">vs VISP</a>
+        </nav>
+        <p class="footer-legal">
+            Sonar is a trademark of its owner and is named only to identify the product compared.
+            Statements describe public documentation reviewed on 15 November 2026 and may change.
+            WebCom pricing is quoted per deployment and configured in the platform console.
+        </p>
+    </div>
+</footer>
+</body>
+</html>

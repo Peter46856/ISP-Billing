@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WebCom vs MikroTik User Manager | ISP Billing System</title>
+    <meta name="description" content="WebCom vs MikroTik User Manager: RADIUS on RouterOS compared with a full billing system for M-Pesa, invoices, vouchers and tenants, reviewed 16 November 2026.">
+    <link rel="canonical" href="https://webcom.website/vs/mikrotik-user-manager/">
+    <link rel="icon" type="image/svg+xml" href="/brand/webcom-mark.svg">
+    <meta name="theme-color" content="#0d242a">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="WebCom ISP Billing System">
+    <meta property="og:title" content="WebCom vs MikroTik User Manager">
+    <meta property="og:description" content="A dated comparison of MikroTik User Manager and WebCom: RADIUS versus a full billing system for MikroTik operators.">
+    <meta property="og:url" content="https://webcom.website/vs/mikrotik-user-manager/">
+    <meta property="og:image" content="https://webcom.website/brand/webcom-og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/vs/vs.css">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      "name": "WebCom vs MikroTik User Manager",
+      "url": "https://webcom.website/vs/mikrotik-user-manager/",
+      "description": "A dated comparison of MikroTik User Manager and WebCom ISP Billing System.",
+      "dateModified": "2026-11-16",
+      "isPartOf": { "@type": "WebSite", "name": "WebCom ISP Billing System", "url": "https://webcom.website/" },
+      "breadcrumb": {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Comparisons", "item": "https://webcom.website/vs/" },
+          { "@type": "ListItem", "position": 2, "name": "WebCom vs MikroTik User Manager", "item": "https://webcom.website/vs/mikrotik-user-manager/" }
+        ]
+      }
+    }
+    </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+    <div class="wrap header-inner">
+        <a class="brand" href="/vs/">
+            <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+            <span>WebCom<small>ISP Billing System</small></span>
+        </a>
+        <nav class="header-nav" aria-label="Primary">
+            <a href="/vs/">All comparisons</a>
+            <a class="nav-cta" href="#walkthrough">Book a walkthrough</a>
+        </nav>
+    </div>
+</header>
+
+<main id="main">
+    <div class="hero-band">
+        <div class="wrap hero">
+            <p class="eyebrow">WebCom vs MikroTik User Manager</p>
+            <h1>WebCom <span class="versus">vs</span> MikroTik User Manager</h1>
+            <p class="lede">
+                This comparison is different from the others: User Manager is not an ISP billing
+                system. It is MikroTik's RADIUS server inside RouterOS. It is free with the router,
+                standards-based and keeps authenticating when the WAN is down. But it does not
+                invoice, tax, reconcile cash or collect M-Pesa. Here is where the boundary sits.
+            </p>
+            <p class="reviewed">MikroTik sources reviewed 16 November 2026</p>
+            <div class="hero-links">
+                <a class="btn btn-primary" href="#walkthrough">Book a walkthrough</a>
+                <a class="btn btn-ghost" href="#compare">See the boundary</a>
+            </div>
+        </div>
+    </div>
+
+    <section class="section" id="verdict">
+        <div class="wrap">
+            <h2>Short version</h2>
+            <div class="verdicts">
+                <div class="verdict">
+                    <p class="verdict-label">MikroTik User Manager is the better fit when</p>
+                    <ul>
+                        <li>You need RADIUS authentication on one router and nothing more.</li>
+                        <li>Local logins must keep working when the internet is down.</li>
+                        <li>You want no extra licence or server to run.</li>
+                        <li>You are comfortable with RouterOS as the only interface.</li>
+                        <li>Billing and cash collection already happen outside the system.</li>
+                    </ul>
+                </div>
+                <div class="verdict ours">
+                    <p class="verdict-label">WebCom is the better fit when</p>
+                    <ul>
+                        <li>Payments, invoices and receipts need to be system records, not a spreadsheet.</li>
+                        <li>M-Pesa collection and reconciliation are part of daily work.</li>
+                        <li>You sell hotspot vouchers and need stock, expiry and provisioning.</li>
+                        <li>You run more than one ISP or brand and need isolated data.</li>
+                        <li>You need an audit trail for financial corrections.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="compare">
+        <div class="wrap">
+            <h2>Side by side</h2>
+            <p class="section-intro">
+                Capabilities are described as of 16 November 2026 from MikroTik's RouterOS manual.
+                "Not listed" means we did not find it in the manual; it is not a claim that
+                RouterOS cannot do it.
+            </p>
+            <div class="table-scroll">
+                <table class="compare">
+                    <thead>
+                        <tr>
+                            <th scope="col">What matters</th>
+                            <th scope="col">MikroTik User Manager</th>
+                            <th scope="col" class="ours">WebCom</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">What it is</th>
+                            <td data-label="MikroTik User Manager">A RADIUS server implementation inside RouterOS: central authentication and authorisation for a service. It is AAA, not a billing application.</td>
+                            <td data-label="WebCom" class="ours">A billing and operations system that provisions RouterOS and can also act as the RADIUS policy source for PPPoE.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Cost</th>
+                            <td data-label="MikroTik User Manager">No separate licence fee is documented beyond the RouterOS licence. The manual states that active sessions are limited by the RouterOS licence level, including multiple connections per user.</td>
+                            <td data-label="WebCom" class="ours">Quoted per deployment and configured in the platform console. No per-subscriber or per-session licence band is published.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Where it runs</th>
+                            <td data-label="MikroTik User Manager">On the router itself - RouterOS hardware, CHR or a virtual instance. Available on all architectures except SMIPS, with a warning about limited flash space. No separate console or hosted service.</td>
+                            <td data-label="WebCom" class="ours">On your own server as a Node.js service with PostgreSQL. The router is a managed device, not the database.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Authentication</th>
+                            <td data-label="MikroTik User Manager">PAP, CHAP, MS-CHAP, MS-CHAPv2, EAP-TLS, EAP-TTLS and EAP-PEAP. RFC 2865 and RFC 3579 compliant, CoA on port 3799, RadSec or UDP transport. Serves DHCP, Dot1x, Hotspot, IPsec, PPP and Wireless.</td>
+                            <td data-label="WebCom" class="ours">Local RouterOS PPPoE credentials by default, or a private HTTP bridge into FreeRADIUS for PAP/CHAP, accounting, CoA and session admission control.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Payments</th>
+                            <td data-label="MikroTik User Manager">The only documented self-service gateway is PayPal, via the paypal-allow and paypal-use-sandbox settings. No M-Pesa, card acquiring or bank transfer workflow is documented.</td>
+                            <td data-label="WebCom" class="ours">M-Pesa STK Push and Paybill C2B with a durable inbox and source allowlists, plus an aggregator adapter for Airtel and cards once credentials are configured.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Invoicing and tax</th>
+                            <td data-label="MikroTik User Manager">Not listed. No invoice generation, tax handling, proration, dunning, credit notes, receipt allocation, reconciliation or financial audit trail is documented in the User Manager manual.</td>
+                            <td data-label="WebCom" class="ours">Immutable KES invoices with exact minor-unit arithmetic and tax basis points, receipts, allocation, compensating reversals, dunning and renewal billing runs.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Hotspot and vouchers</th>
+                            <td data-label="MikroTik User Manager">RouterOS Hotspot is a separate feature and User Manager supplies the AAA. No voucher resale, cash reconciliation or stock-control workflow is documented.</td>
+                            <td data-label="WebCom" class="ours">Voucher stock, time and data packages, encrypted credentials, provisioning queue, expiry worker and a captive portal.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Multiple ISPs</th>
+                            <td data-label="MikroTik User Manager">No tenant isolation is documented. One RouterOS device holds one User Manager database; several ISPs mean several routers or one shared database with no boundary.</td>
+                            <td data-label="WebCom" class="ours">A platform console creates schema-isolated ISP tenants with separate administrators and settings.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">CPE / TR-069</th>
+                            <td data-label="MikroTik User Manager">Not supported. User Manager is RADIUS and RouterOS has no ACS for TR-069 CPE management.</td>
+                            <td data-label="WebCom" class="ours">CPE inventory plus a GenieACS integration kept as separate models, configured per tenant.</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Audit and reporting</th>
+                            <td data-label="MikroTik User Manager">The manual mentions custom reports "to ease processing by the billing department". It does not document revenue, tax or reconciliation reports, or an audit trail for financial changes.</td>
+                            <td data-label="WebCom" class="ours">Every operational edit or removal requires a written reason and typed confirmation. Financial rows are immutable and corrections are compensating entries that stay visible.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <ul class="legend">
+                <li><b>Not listed</b> = absent from the public manual reviewed, not proof of absence.</li>
+                <li><b>Not supported</b> = the vendor documentation explicitly says the capability is unavailable.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section class="section" id="pricing">
+        <div class="wrap">
+            <h2>Cost models</h2>
+            <div class="price-grid">
+                <div class="price-card">
+                    <h3>MikroTik User Manager, checked 16 November 2026</h3>
+                    <p class="price-figure">No separate licence fee</p>
+                    <p>User Manager is part of RouterOS. The cost is the RouterOS licence you already hold, and the session ceiling that licence imposes.</p>
+                    <p>That is genuinely cheap. It is also why the comparison should not pretend User Manager is an expensive product: it is not a billing product at all.</p>
+                    <small>Source: manual.mikrotik.com User Manager overview and CLI reference, checked 16 November 2026.</small>
+                </div>
+                <div class="price-card ours">
+                    <h3>WebCom</h3>
+                    <p class="price-figure">Quoted per deployment</p>
+                    <p>WebCom pricing is quoted per deployment and configured in the platform console. There is no public rate card and no per-subscriber band.</p>
+                    <p>You are paying for the billing, reconciliation, voucher, invoicing and audit layer, not for RADIUS authentication alone.</p>
+                    <small>Ask for the quote during a walkthrough.</small>
+                </div>
+            </div>
+            <p class="note">
+                <strong>Do not compare these as substitutes.</strong> A fair comparison is
+                "User Manager plus a spreadsheet plus manual M-Pesa reconciliation" against
+                "WebCom". The spreadsheet is free too, until someone has to reconcile a month of
+                payments by hand.
+            </p>
+        </div>
+    </section>
+
+    <section class="section" id="fit">
+        <div class="wrap">
+            <h2>Where each one earns its place</h2>
+            <div class="prose">
+                <h3>User Manager strengths we do not dismiss</h3>
+                <ul>
+                    <li>No extra licence cost if the router licence already covers the session count.</li>
+                    <li>Standards-based RADIUS with EAP support and CoA.</li>
+                    <li>Local authentication keeps working when the WAN is down.</li>
+                    <li>A very small operational footprint: one package on hardware you already own.</li>
+                </ul>
+
+                <h3>Where WebCom is different</h3>
+                <ul>
+                    <li><strong>It handles money.</strong> Invoices, receipts, allocation and reversals are ledger records, not notes in a router comment.</li>
+                    <li><strong>It collects M-Pesa.</strong> STK Push and Paybill callbacks settle through a durable inbox and can be reconciled against invoices.</li>
+                    <li><strong>It sells vouchers.</strong> Stock, packages, expiry and provisioning are part of the product.</li>
+                    <li><strong>It separates ISPs.</strong> Tenants get their own schema and administrator instead of sharing one router database.</li>
+                    <li><strong>It keeps an audit trail.</strong> Corrections are visible and reasoned, which matters when revenue is questioned.</li>
+                </ul>
+
+                <p>
+                    The honest summary: if you only need RADIUS on one router, User Manager is
+                    excellent and free. If you need to know what was invoiced, what was paid, what
+                    was refunded and who changed it, you need a billing system. WebCom is that
+                    layer, and it can still hand authentication to FreeRADIUS when you want it.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <section class="section sources" id="sources">
+        <div class="wrap">
+            <h2>Sources</h2>
+            <p>All pages accessed 16 November 2026. RouterOS behaviour and licence terms can change after that date.</p>
+            <ul>
+                <li><a href="https://manual.mikrotik.com/docs/authentication-authorization-accounting/user-manager" rel="noopener noreferrer">manual.mikrotik.com - User Manager</a> - overview, authentication methods, licence session limits, PayPal settings, CoA port, web interface, reports.</li>
+                <li><a href="https://manual.mikrotik.com/docs/authentication-authorization-accounting/radius" rel="noopener noreferrer">manual.mikrotik.com - RADIUS</a> - RADIUS client behaviour, default ports, RadSec.</li>
+                <li><a href="https://manual.mikrotik.com/docs/cli-reference/user-manager" rel="noopener noreferrer">manual.mikrotik.com - User Manager CLI reference</a> - package, PayPal options, ports, RadSec.</li>
+                <li><a href="https://manual.mikrotik.com/docs/authentication-authorization-accounting/hotspot-captive-portal" rel="noopener noreferrer">manual.mikrotik.com - Hotspot captive portal</a> - the separate hotspot feature that consumes AAA.</li>
+                <li><a href="https://help.mikrotik.com/docs/spaces/ROS/pages/328146/User+Manager" rel="noopener noreferrer">help.mikrotik.com - RouterOS package list</a> - "user-manager - MikroTik's RADIUS server".</li>
+            </ul>
+        </div>
+    </section>
+
+    <div class="cta-band" id="walkthrough">
+        <div class="wrap cta">
+            <div>
+                <h2>Book a walkthrough</h2>
+                <p>
+                    If you are running User Manager today, bring your current spreadsheet or manual
+                    process. We will show what a month looks like when payments, invoices, receipts
+                    and vouchers are system records instead. Pricing is quoted per deployment and
+                    set in the platform console.
+                </p>
+            </div>
+            <div class="cta-actions">
+                <a class="btn btn-primary" href="mailto:webcom146@gmail.com?subject=WebCom%20vs%20MikroTik%20User%20Manager%20walkthrough">Email webcom146@gmail.com</a>
+                <a class="btn btn-ghost" href="https://wa.me/254718279984?text=Hello%20WebCom%2C%20I%20am%20comparing%20you%20with%20MikroTik%20User%20Manager." rel="noopener">WhatsApp +254 718 279 984</a>
+                <p class="cta-fine">Tell us your subscriber count and router models.</p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<footer class="site-footer">
+    <div class="wrap footer-grid">
+        <div>
+            <a class="brand" href="/vs/">
+                <img src="/brand/webcom-mark.svg" alt="" width="32" height="32">
+                <span>WebCom<small>ISP Billing System</small></span>
+            </a>
+            <p>Self-hosted billing and network operations for MikroTik operators, built around M-Pesa and prepaid vouchers.</p>
+        </div>
+        <nav class="footer-links" aria-label="Comparisons">
+            <a href="/vs/">All comparisons</a>
+            <a href="/vs/splynx/">vs Splynx</a>
+            <a href="/vs/sonar/">vs Sonar</a>
+            <a href="/vs/powercode/">vs Powercode</a>
+            <a href="/vs/visp/">vs VISP</a>
+        </nav>
+        <p class="footer-legal">
+            MikroTik and RouterOS are trademarks of MikroTik SIA and are named only to identify the
+            product compared. Statements describe public documentation reviewed on 16 November 2026
+            and may change. WebCom pricing is quoted per deployment and configured in the platform
+            console.
+        </p>
+    </div>
+</footer>
+</body>
+</html>

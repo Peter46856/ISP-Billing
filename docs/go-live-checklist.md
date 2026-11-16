@@ -490,7 +490,7 @@ The `CI / test` job must show:
 
 - `npm ci` from the committed lockfile.
 - `npm audit --omit=dev --audit-level=moderate` with 0 findings.
-- `npm run test:coverage` running **45 suites / 547 tests**, including the 9
+- `npm run test:coverage` running **46 suites / 571 tests**, including the 9
   real-Postgres integration tests (they are skipped if `TEST_DATABASE_URL` is
   missing, which would silently weaken CI).
 - Coverage thresholds met.
@@ -548,6 +548,34 @@ matching `.env`.
 
 ---
 
+## 8. Public comparison pages
+
+`/vs/` makes factual claims about other vendors. Re-check them before launch
+and whenever a competitor changes its site.
+
+1. Confirm `https://webcom.website` resolves over HTTPS and reaches this app
+   (directly or through a proxy that sets the right Host). Canonical and Open
+   Graph tags are absolute on that domain; a different production host means
+   editing every page.
+2. Open all six pages and audit `/vs/` plus one competitor page. Accessibility,
+   Best Practices and SEO should each be 100.
+3. Re-read every linked competitor source. If anything changed, update the text
+   and the review date; the current facts are dated 15-16 November 2026.
+4. Confirm "not listed" has not drifted into "does not support".
+   `tests/comparisonPages.test.js` enforces the banned-claim list, but it only
+   knows the phrases written into the test.
+5. Check both walkthrough channels: `mailto:webcom146@gmail.com` and
+   `https://wa.me/254718279984` should open with the prefilled message.
+6. Confirm `https://webcom.website/brand/webcom-og.png` returns a 1200x630 PNG
+   and that `og:image` previews in at least one social client.
+7. If the lockup changes, rebuild the social image from the committed SVG:
+   `chrome --headless=new --window-size=1200,630 --screenshot=public/brand/webcom-og.png public/brand/webcom-og.svg`.
+
+Blocked until then: `webcom.website` DNS and TLS, and a decision on whether the
+comparison pages are served by the product app or by a separate marketing host.
+
+---
+
 ## Appendix A — evidence log
 
 | Step | Date/time | Host | Command/check | Result | Evidence |
@@ -565,7 +593,8 @@ matching `.env`.
 | Metrics drill | | | scrape + target UP | | |
 | Worker drill | | | one topology, one pass | | |
 | Shutdown drill | | | `Shutdown complete`, exit 0 | | |
-| CI run | | | 547 tests, coverage, audit | | |
+| CI run | | | 571 tests, coverage, audit | | |
+| Public comparison pages | 2026-11-16 EAT | workstation | 6 pages + `tests/comparisonPages.test.js` + Lighthouse | 6/6 return 200; 24 tests pass; Accessibility/Best Practices/SEO 100 on sampled pages; `webcom.website` DNS/TLS still to confirm | test output |
 | Production cutover | | | smoke tests | | |
 
 ## Appendix B — command index

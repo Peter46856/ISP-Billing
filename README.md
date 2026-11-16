@@ -1,7 +1,7 @@
-# Hotspot Billing & Orchestration System
+# WebCom ISP Billing System
 
-Self-hosted hotspot billing for MikroTik RouterOS v7, with M-Pesa Daraja
-and Airtel Money/aggregator payment support.
+Self-hosted hotspot billing and network operations for MikroTik RouterOS v7,
+with M-Pesa Daraja and Airtel Money/aggregator payment support.
 
 ## What changed in this revision
 
@@ -362,6 +362,23 @@ ISP tenants and database-backed administrator accounts. ISP administrators use
 See [multi-ISP migration and operations](docs/multi-isp.md) before enabling leases,
 updating callbacks/RADIUS modules or deploying multiple instances. Local account
 migration is enabled; existing records are retained under Existing ISP (default).
+
+
+## Public comparison pages
+
+`/vs/` is a hub for five dated, sourced comparisons: Splynx, Sonar, Powercode,
+MikroTik User Manager and VISP. Each page states what the competitor publishes,
+marks undocumented capabilities as "not listed" rather than "does not support",
+lists its sources and access date, and offers the walkthrough contacts. WebCom
+pricing is never published as a rate; it is described as quoted per deployment
+and set in the platform console.
+
+The pages are static HTML under `public/vs/`, served by the same Express
+process. Canonical and Open Graph URLs use `https://webcom.website`. Research
+notes and each page's "claims to avoid" list live in `docs/research/`. The
+social image is `public/brand/webcom-og.png`, rendered at 1200x630 from
+`public/brand/webcom-og.svg`. Content, metadata and banned-claim coverage:
+`tests/comparisonPages.test.js`.
 
 
 ## Choose administrator credentials
