@@ -212,7 +212,7 @@ async function main() {
             assert(res.status === 200, `expected 200, received ${res.status}`);
             assert((res.headers.get('content-type') || '').includes('text/html'), 'not an HTML response');
             const text = await res.text();
-            assert(text.includes('Hotspot'), 'unexpected admin page content');
+            assert(text.includes('WebCom'), 'unexpected admin page content');
         });
 
         const token = config.ops.healthToken;

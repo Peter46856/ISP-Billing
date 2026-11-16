@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="64" viewBox="0 0 300 64" role="img" aria-label="WebCom ISP Billing System">
+  <defs>
+    <linearGradient id="webcom-logo-tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12a396"/>
+      <stop offset="1" stop-color="#04564f"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(4 15)">
+    <rect width="34" height="34" rx="9" fill="url(#webcom-logo-tile)"/>
+    <path d="M8.1 11.6 12.5 22.4 17 14.6l4.5 7.8 4.4-10.8" fill="none" stroke="#eafffb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="17" cy="25.4" r="1.8" fill="#8fe6d8"/>
+  </g>
+  <text x="50" y="34" font-family="Segoe UI Variable Display, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="24" font-weight="650" letter-spacing="-0.6" fill="#0d242a">WebCom</text>
+  <text x="51" y="50" font-family="Segoe UI Variable Text, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="10.5" font-weight="500" letter-spacing="1.4" fill="#5c7073">ISP BILLING SYSTEM</text>
+</svg>
