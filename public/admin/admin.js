@@ -4,10 +4,11 @@
     const $ = id => document.getElementById(id);
     const platformMode = window.location.pathname.startsWith('/platform');
     let token = '', view = 'overview', epoch = 0, offset = 0, subscriberId = '', selectedTenantId = '';
+    let reportFrom = '', reportTo = '';
     let saving = false;
     const showArchived = { subscribers: false, plans: false, routers: false, cpe: false };
     const invitationLinks = new Map();
-    const titles = { overview: platformMode ? 'Platform overview' : 'Operations overview', tenants: 'ISP tenants', 'network-visibility': 'Network visibility', users: 'Administrator accounts', packages: 'Software packages', 'platform-billing': 'ISP billing', notifications: 'Notifications', collection: 'M-Pesa collection', acs: 'CPE, TR-069 & ACS', subscribers: 'Subscribers', plans: 'Service plans', billing: 'Invoices & receipts', transactions: 'Payments', network: 'Routers & network', gateways: 'Payment settings', paybill: 'PayBill receipts', subscription: 'Software subscription', cpe: 'CPE management', fraud: 'Fraud review', exceptions: 'Payment exceptions' };
+    const titles = { overview: platformMode ? 'Platform overview' : 'Operations overview', tenants: 'ISP tenants', 'network-visibility': 'Network visibility', users: 'Administrator accounts', packages: 'Software packages', 'platform-billing': 'ISP billing', notifications: 'Notifications', collection: 'M-Pesa collection', acs: 'CPE, TR-069 & ACS', subscribers: 'Subscribers', plans: 'Service plans', billing: 'Invoices & receipts', transactions: 'Payments', reports: 'Reports & exports', network: 'Routers & network', gateways: 'Payment settings', paybill: 'PayBill receipts', subscription: 'Software subscription', cpe: 'CPE management', fraud: 'Fraud review', exceptions: 'Payment exceptions' };
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
     const money = value => {
         const n = BigInt(value || '0');
@@ -498,6 +499,47 @@
         await refresh();
         return section;
     }
+    async function reportsContent() {
+        const params = new URLSearchParams();
+        if (reportFrom) params.set('from', reportFrom);
+        if (reportTo) params.set('to', reportTo);
+        const querySuffix = params.toString() ? '?' + params.toString() : '';
+        const data = await api('/reports/summary' + querySuffix);
+        const report = panel('Revenue reports', 'Figures are derived from the same immutable invoice, receipt and reversal ledger used by subscriber balances. Reversals reduce collected totals; issued invoices are never edited. The window uses inclusive calendar days in UTC.');
+        const controls = el('div', undefined, 'actions');
+        const fromLabel = el('label', 'From'), fromInput = el('input');
+        fromInput.type = 'date'; fromInput.value = data.range.from; fromInput.setAttribute('aria-label', 'Report start date'); fromLabel.append(fromInput);
+        const toLabel = el('label', 'To'), toInput = el('input');
+        toInput.type = 'date'; toInput.value = data.range.to; toInput.setAttribute('aria-label', 'Report end date'); toLabel.append(toInput);
+        controls.append(fromLabel, toLabel, button('Apply range', () => { reportFrom = fromInput.value; reportTo = toInput.value; load(); }));
+        report.append(controls);
+        const stats = el('div', undefined, 'stats');
+        [[data.invoices.invoicedMinor, 'Invoiced'], [data.receipts.netMinor, 'Net collected'],
+         [data.invoices.outstandingMinor, 'Outstanding'], [data.receipts.unallocatedMinor, 'Unallocated receipts']]
+            .forEach(([value, label]) => { const stat = el('div', undefined, 'stat'); stat.append(el('strong', money(value)), el('span', label)); stats.append(stat); });
+        report.append(stats);
+        report.append(el('p', `${data.invoices.count} invoices · ${data.receipts.count} receipts · ${data.invoices.paid} paid, ${data.invoices.partial} partial, ${data.invoices.unpaid} unpaid.`, 'muted'));
+        report.append(el('h3', 'Outstanding by age'), table(
+            [['Age', r => r.bucket], ['Invoices', r => r.invoices], ['Outstanding', r => money(r.outstandingMinor)]],
+            data.aging.filter(r => r.invoices > 0), 'No unpaid balances in this window.'));
+        report.append(el('h3', 'Receipts by method'), table(
+            [['Method', r => r.method], ['Receipts', r => r.count], ['Collected', r => money(r.totalMinor)]],
+            data.methods, 'No receipts recorded in this window.'));
+        report.append(el('h3', 'Monthly issued and collected'), table(
+            [['Month', r => r.month], ['Invoices', r => r.invoices], ['Invoiced', r => money(r.invoicedMinor)], ['Collected', r => money(r.collectedMinor)]],
+            data.monthly, 'No invoices issued in this window.'));
+        const exports = panel('CSV exports', 'Download the same window as a UTF-8 CSV with a header row. Amounts are in Kenyan shillings. These files are for your own reconciliation; they contain no credentials or network configuration.');
+        [['invoices', 'Invoices'], ['receipts', 'Receipts'], ['payments', 'Payment transactions'], ['reversals', 'Reversals']].forEach(([type, label]) => {
+            exports.append(button(label + ' CSV', async () => {
+                try {
+                    notice('Preparing ' + label.toLowerCase() + ' export…');
+                    await download('/reports/export?type=' + type + querySuffix, 'webcom-' + type + '-' + data.range.from + '-to-' + data.range.to + '.csv');
+                    notice(label + ' export downloaded.');
+                } catch (err) { notice(err.message, true); }
+            }, true));
+        });
+        const content = el('div'); content.append(report, exports); return content;
+    }
     async function load() {
         if (!token) return;
         const currentEpoch = ++epoch; notice(''); $('page-title').textContent = titles[view]; $('content').setAttribute('aria-busy', 'true');
@@ -507,6 +549,7 @@
             if (platformMode) { const content = await platformContent(); if (currentEpoch === epoch) $('content').replaceChildren(content); return; }
             if (view === 'billing') { await billing(currentEpoch); return; }
             let content;
+            if (view === 'reports') { content = await reportsContent(); }
             if (view === 'overview') {
                 const [subs, plans, events] = await Promise.all([api('/subscribers?limit=200'), api('/plans'), api('/payment-events')]);
                 content = el('div'); const stats = el('div', undefined, 'stats');
