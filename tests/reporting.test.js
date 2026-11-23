@@ -58,11 +58,11 @@ test('CSV output contains a header row, CRLF lines and no stray quote breaks', (
 });
 
 test('report overview derives figures from balance views and orders aging buckets', async () => {
-    query.mockResolvedValueOnce({ rows: [{ invoices: '3', invoiced_minor: '300000', collected_minor: '150000', outstanding_minor: '150000', paid_invoices: '1', partial_invoices: '1', unpaid_invoices: '1' }] })
+    query.mockResolvedValueOnce({ rows: [{ invoices: '3', invoiced_minor: '300000', collected_minor: '150000', credited_minor: '20000', outstanding_minor: '130000', paid_invoices: '1', partial_invoices: '1', unpaid_invoices: '1' }] })
         .mockResolvedValueOnce({ rows: [{ receipts: '2', received_minor: '200000', reversed_minor: '5000', unallocated_minor: '50000' }] })
         .mockResolvedValueOnce({ rows: [{ method: 'MPESA_DARAJA', receipts: '1', total_minor: '150000' }, { method: 'CASH_MANUAL', receipts: '1', total_minor: '50000' }] })
-        .mockResolvedValueOnce({ rows: [{ bucket: '31-60', invoices: '1', outstanding_minor: '100000' }, { bucket: 'CURRENT', invoices: '2', outstanding_minor: '50000' }] })
-        .mockResolvedValueOnce({ rows: [{ month: '2026-11', invoices: '3', invoiced_minor: '300000', collected_minor: '150000' }] });
+        .mockResolvedValueOnce({ rows: [{ bucket: '31-60', invoices: '1', outstanding_minor: '100000' }, { bucket: 'CURRENT', invoices: '2', outstanding_minor: '30000' }] })
+        .mockResolvedValueOnce({ rows: [{ month: '2026-11', invoices: '3', invoiced_minor: '300000', collected_minor: '150000', credited_minor: '20000' }] });
 
     const range = reporting.normalizeRange({ from: '2026-11-01', to: '2026-11-19' }, now);
     const result = await reporting.overview(range);
@@ -72,8 +72,9 @@ test('report overview derives figures from balance views and orders aging bucket
     expect(query.mock.calls[0][0]).toContain('billing_invoice_balances');
     expect(query.mock.calls[1][0]).toContain('billing_receipt_balances');
     expect(query.mock.calls[3][0]).toContain('outstanding_minor > 0');
-    expect(result.invoices).toMatchObject({ count: 3, invoicedMinor: '300000', outstandingMinor: '150000' });
+    expect(result.invoices).toMatchObject({ count: 3, invoicedMinor: '300000', collectedMinor: '150000', creditedMinor: '20000', outstandingMinor: '130000' });
     expect(result.receipts.netMinor).toBe('195000');
+    expect(result.monthly[0].creditedMinor).toBe('20000');
     expect(result.aging.map(row => row.bucket)).toEqual(['CURRENT', '1-30', '31-60', '60+']);
     expect(result.aging[2]).toEqual({ bucket: '31-60', invoices: 1, outstandingMinor: '100000' });
     expect(result.methods[0]).toEqual({ method: 'MPESA_DARAJA', count: 1, totalMinor: '150000' });
@@ -88,6 +89,17 @@ test('CSV export is bounded, formats money and derives a dated filename', async 
     expect(result.filename).toBe('webcom-invoices-2026-11-01-to-2026-11-19.csv');
     expect(result.rows[0].total_minor).toBe('1500.00');
     await expect(reporting.exportRows('secrets', range)).rejects.toThrow('Unknown report type.');
+});
+
+test('credit notes have a bounded CSV export without changing collected totals', async () => {
+    query.mockResolvedValueOnce({ rows: [{ created_at: '2026-11-20T00:00:00.000Z', category: 'GOODWILL', invoice_number: 12, subscriber_reference: 'SUB-1', display_name: 'Ada', amount_minor: '2000', reason: 'Approved service recovery' }] });
+    const range = reporting.normalizeRange({ from: '2026-11-01', to: '2026-11-19' }, now);
+    const result = await reporting.exportRows('credit_notes', range);
+    expect(query.mock.calls[0][0]).toContain('billing_credit_notes');
+    expect(query.mock.calls[0][1]).toEqual([range.fromTs, range.toTs, reporting.MAX_ROWS]);
+    expect(result.filename).toBe('webcom-credit-notes-2026-11-01-to-2026-11-19.csv');
+    expect(result.columns.map(column => column.header)).toContain('Amount (KES)');
+    expect(result.rows[0].amount_minor).toBe('20.00');
 });
 
 test('report controller validates input and sends a UTF-8 CSV attachment', async () => {

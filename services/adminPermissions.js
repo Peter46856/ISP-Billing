@@ -44,12 +44,12 @@ function permissionFor(method, path) {
     if (path === '/platform-subscription') return 'billing.read';
     if (path === '/platform-subscription/payment-intents') return 'billing.write';
     if (path === '/setup-status') return 'settings.read';
-    if (/^\/subscribers\/[^/]+\/(invoices|receipts)(?:\/|$)/.test(path)) return 'billing.' + verb;
+    if (/^\/subscribers\/[^/]+\/(invoices|receipts|credit-notes)(?:\/|$)/.test(path)) return 'billing.' + verb;
     if (/^\/subscribers(?:\/|$)/.test(path)) return 'subscribers.' + verb;
     if (/^\/services\/[^/]+\/vouchers(?:\/|$)/.test(path)) return 'subscribers.' + verb;
     if (/^\/vouchers\//.test(path) || /^\/notifications\//.test(path)) return 'subscribers.write';
     if (/^\/plans(?:\/|$)/.test(path)) return 'plans.' + verb;
-    if (/^\/(invoices|billing-receipts|allocations)(?:\/|$)/.test(path)) return 'billing.' + verb;
+    if (/^\/(invoices|billing-receipts|allocations|credit-notes)(?:\/|$)/.test(path)) return 'billing.' + verb;
     if (/^\/(transactions|payment-events|settlement-imports|paybill-payments)(?:\/|$)/.test(path)) return 'payments.' + verb;
     if (/^\/(routers|provisioning-queue|fraud-alerts|radius-sessions)(?:\/|$)/.test(path)) return 'network.' + verb;
     if (/^\/services\/[^/]+\/(sessions|network|network-state|radius-policy|login-reservations)(?:\/|$)/.test(path)) return 'network.' + verb;

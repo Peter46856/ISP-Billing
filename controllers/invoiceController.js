@@ -3,6 +3,7 @@ const { query } = require('../db');
 const { recordReceipt, allocatePayment } = require('../services/paymentAllocation');
 const { issueInvoice } = require('../services/invoicing');
 const { reverseAllocation, reverseReceipt } = require('../services/billingReversal');
+const { issueCreditNote, listForInvoice, listForSubscriber } = require('../services/creditNotes');
 const logger = require('../utils/logger');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function fail(res, err) {
@@ -75,4 +76,27 @@ async function reverseReceiptEntry(req, res) {
         return res.status(result.replayed ? 200 : 201).json(result);
     } catch (err) { return fail(res, err); }
 }
-module.exports = { issue, list, get, receipt, allocate, receipts, allocations, reverseAllocationEntry, reverseReceiptEntry };
+async function issueCredit(req, res) {
+    try {
+        const result = await issueCreditNote(req.body.invoice_id, req.body, req.admin.sub, req.ip);
+        return res.status(result.replayed ? 200 : 201).json(result);
+    } catch (err) { return fail(res, err); }
+}
+async function invoiceCredits(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid invoice ID.' });
+    try {
+        const result = await listForInvoice(req.params.id, req.query);
+        return res.json({ credit_notes: result.rows });
+    } catch (err) { return fail(res, err); }
+}
+async function subscriberCredits(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
+    try {
+        const result = await listForSubscriber(req.params.id, req.query);
+        return res.json({ credit_notes: result.rows });
+    } catch (err) { return fail(res, err); }
+}
+module.exports = {
+    issue, list, get, receipt, allocate, receipts, allocations, reverseAllocationEntry, reverseReceiptEntry,
+    issueCredit, invoiceCredits, subscriberCredits,
+};

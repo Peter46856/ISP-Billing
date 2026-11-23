@@ -91,6 +91,7 @@ const INVOICE_SUMMARY = `
     SELECT COUNT(*)::int AS invoices,
         COALESCE(SUM(total_minor), 0)::text AS invoiced_minor,
         COALESCE(SUM(paid_minor), 0)::text AS collected_minor,
+        COALESCE(SUM(credited_minor), 0)::text AS credited_minor,
         COALESCE(SUM(outstanding_minor), 0)::text AS outstanding_minor,
         COUNT(*) FILTER (WHERE payment_status = 'PAID')::int AS paid_invoices,
         COUNT(*) FILTER (WHERE payment_status = 'PARTIAL')::int AS partial_invoices,
@@ -132,7 +133,8 @@ const MONTHLY_SUMMARY = `
     SELECT to_char(date_trunc('month', issued_at), 'YYYY-MM') AS month,
         COUNT(*)::int AS invoices,
         COALESCE(SUM(total_minor), 0)::text AS invoiced_minor,
-        COALESCE(SUM(paid_minor), 0)::text AS collected_minor
+        COALESCE(SUM(paid_minor), 0)::text AS collected_minor,
+        COALESCE(SUM(credited_minor), 0)::text AS credited_minor
     FROM billing_invoice_balances
     WHERE issued_at >= $1 AND issued_at < $2
     GROUP BY 1 ORDER BY 1`;
@@ -156,12 +158,13 @@ const EXPORTS = {
             { header: 'Tax (KES)', key: 'tax_minor', format: MINOR_TO_KES },
             { header: 'Total (KES)', key: 'total_minor', format: MINOR_TO_KES },
             { header: 'Paid (KES)', key: 'paid_minor', format: MINOR_TO_KES },
+            { header: 'Credited (KES)', key: 'credited_minor', format: MINOR_TO_KES },
             { header: 'Outstanding (KES)', key: 'outstanding_minor', format: MINOR_TO_KES },
             { header: 'Status', key: 'payment_status' },
         ],
         sql: `SELECT b.invoice_number, b.issued_at, b.due_date, s.external_reference AS subscriber_reference,
             s.display_name, sv.service_reference, b.description, b.subtotal_minor, b.tax_minor,
-            b.total_minor, b.paid_minor, b.outstanding_minor, b.payment_status
+            b.total_minor, b.paid_minor, b.credited_minor, b.outstanding_minor, b.payment_status
             FROM billing_invoice_balances b
             JOIN subscribers s ON s.id = b.subscriber_id
             JOIN subscriber_services sv ON sv.id = b.service_id
@@ -227,6 +230,25 @@ const EXPORTS = {
             WHERE v.created_at >= $1 AND v.created_at < $2
             ORDER BY v.created_at DESC, v.id DESC LIMIT $3`,
     },
+    credit_notes: {
+        file: 'credit-notes',
+        columns: [
+            { header: 'Recorded (UTC)', key: 'created_at' },
+            { header: 'Category', key: 'category' },
+            { header: 'Invoice', key: 'invoice_number' },
+            { header: 'Subscriber reference', key: 'subscriber_reference' },
+            { header: 'Subscriber', key: 'display_name' },
+            { header: 'Amount (KES)', key: 'amount_minor', format: MINOR_TO_KES },
+            { header: 'Reason', key: 'reason' },
+        ],
+        sql: `SELECT c.created_at, c.category, i.invoice_number,
+            s.external_reference AS subscriber_reference, s.display_name, c.amount_minor, c.reason
+            FROM billing_credit_notes c
+            JOIN billing_invoices i ON i.id = c.invoice_id
+            JOIN subscribers s ON s.id = c.subscriber_id
+            WHERE c.created_at >= $1 AND c.created_at < $2
+            ORDER BY c.created_at DESC, c.id DESC LIMIT $3`,
+    },
 };
 
 const AGING_ORDER = ['CURRENT', '1-30', '31-60', '60+'];
@@ -259,6 +281,7 @@ async function overview(range) {
             count: count(invoice.invoices),
             invoicedMinor: minorString(invoice.invoiced_minor),
             collectedMinor: minorString(invoice.collected_minor),
+            creditedMinor: minorString(invoice.credited_minor),
             outstandingMinor: minorString(invoice.outstanding_minor),
             paid: count(invoice.paid_invoices),
             partial: count(invoice.partial_invoices),
@@ -282,6 +305,7 @@ async function overview(range) {
             invoices: count(row.invoices),
             invoicedMinor: minorString(row.invoiced_minor),
             collectedMinor: minorString(row.collected_minor),
+            creditedMinor: minorString(row.credited_minor),
         })),
     };
 }

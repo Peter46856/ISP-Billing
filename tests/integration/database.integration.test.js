@@ -295,3 +295,77 @@ describeDb('billing reversal ledger against real Postgres', () => {
         await expect(duplicate).rejects.toMatchObject({ code: '23505' });
     });
 });
+
+describeDb('credit notes against real Postgres', () => {
+    const ids = {
+        subscriber: '61111111-1111-4111-8111-111111111111',
+        service: '62222222-2222-4222-8222-222222222222',
+        invoice: '63333333-3333-4333-8333-333333333333',
+        credit: '64444444-4444-4444-8444-444444444444',
+    };
+
+    beforeAll(async () => {
+        if (!CONNECTION) return;
+        const schemaSql = fs.readFileSync(path.resolve(__dirname, '..', '..', 'db', 'schema.sql'), 'utf8');
+        await withSchema((client) => client.query(schemaSql));
+        await withSchema((client) => client.query(schemaSql));
+        await withSchema((client) => applyMigrations(client, {
+            directory: path.resolve(__dirname, '..', '..', 'db', 'migrations', 'tenant'),
+            ledgerTable: 'schema_migrations',
+            logger: { log() {} },
+        }));
+        await withSchema(async (client) => {
+            await client.query(`INSERT INTO pricing_plans (plan_name, price_kes, speed_limit_up_down, session_duration_mins)
+                VALUES ('IT credit plan', 100, '10M/10M', 43200)`);
+            await client.query(`INSERT INTO subscribers (id, external_reference, display_name, phone)
+                VALUES ($1, 'IT-CREDIT-1', 'Credit Customer', '254712345678')`, [ids.subscriber]);
+            await client.query(`INSERT INTO subscriber_services (id, subscriber_id, service_reference, access_type, plan_id)
+                VALUES ($1, $2, 'IT-CREDIT-SVC', 'PPPOE', (SELECT id FROM pricing_plans WHERE plan_name = 'IT credit plan'))`,
+            [ids.service, ids.subscriber]);
+            await client.query(`INSERT INTO billing_invoices
+                (id, subscriber_id, service_id, request_key, request_hash, description, period_start, period_end, due_date, subtotal_minor, tax_bps, tax_minor, total_minor)
+                VALUES ($1, $2, $3, 'it-credit-invoice', repeat('b', 64), 'IT credit invoice', '2026-01-01', '2026-01-31', '2026-01-01', 10000, 0, 0, 10000)`,
+            [ids.invoice, ids.subscriber, ids.service]);
+        });
+    });
+
+    async function balance(statement, params) {
+        return withSchema(async (client) => (await client.query(statement, params)).rows[0]);
+    }
+
+    test('a credit note reduces the balance without editing the invoice', async () => {
+        await withSchema((client) => client.query(`INSERT INTO billing_credit_notes
+            (id, subscriber_id, service_id, invoice_id, request_key, request_hash, category, amount_minor, reason)
+            VALUES ($1, $2, $3, $4, 'it-credit-note-1', repeat('c', 64), 'GOODWILL', 4000, 'Approved integration test credit')`,
+        [ids.credit, ids.subscriber, ids.service, ids.invoice]));
+        const partial = await balance(`SELECT total_minor::text, paid_minor::text, credited_minor::text,
+            outstanding_minor::text, payment_status FROM billing_invoice_balances WHERE id = $1`, [ids.invoice]);
+        expect(partial).toEqual({
+            total_minor: '10000', paid_minor: '0', credited_minor: '4000',
+            outstanding_minor: '6000', payment_status: 'PARTIAL',
+        });
+
+        await withSchema((client) => client.query(`INSERT INTO billing_credit_notes
+            (subscriber_id, service_id, invoice_id, request_key, request_hash, category, amount_minor, reason)
+            VALUES ($1, $2, $3, 'it-credit-note-2', repeat('d', 64), 'WRITE_OFF', 6000, 'Approved integration test write-off')`,
+        [ids.subscriber, ids.service, ids.invoice]));
+        const settled = await balance(`SELECT total_minor::text, paid_minor::text, credited_minor::text,
+            outstanding_minor::text, payment_status FROM billing_invoice_balances WHERE id = $1`, [ids.invoice]);
+        expect(settled).toEqual({
+            total_minor: '10000', paid_minor: '0', credited_minor: '10000',
+            outstanding_minor: '0', payment_status: 'PAID',
+        });
+    });
+
+    test('a credit note is immutable and cannot reuse a request key', async () => {
+        await expect(withSchema((client) => client.query('UPDATE billing_credit_notes SET amount_minor = 1 WHERE id = $1', [ids.credit])))
+            .rejects.toThrow(/immutable/);
+        await expect(withSchema((client) => client.query('DELETE FROM billing_credit_notes WHERE id = $1', [ids.credit])))
+            .rejects.toThrow(/immutable/);
+        const duplicate = withSchema((client) => client.query(`INSERT INTO billing_credit_notes
+            (subscriber_id, service_id, invoice_id, request_key, request_hash, category, amount_minor, reason)
+            VALUES ($1, $2, $3, 'it-credit-note-1', repeat('e', 64), 'DISCOUNT', 100, 'Duplicate integration test request key')`,
+        [ids.subscriber, ids.service, ids.invoice]));
+        await expect(duplicate).rejects.toMatchObject({ code: '23505' });
+    });
+});

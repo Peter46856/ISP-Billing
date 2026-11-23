@@ -80,6 +80,9 @@ router.get('/invoices/:id/allocations', invoices.allocations);
 router.post('/invoices', invoices.issue);
 router.get('/invoices/:id', invoices.get);
 router.get('/subscribers/:id/invoices', invoices.list);
+router.post('/credit-notes', invoices.issueCredit);
+router.get('/invoices/:id/credit-notes', invoices.invoiceCredits);
+router.get('/subscribers/:id/credit-notes', invoices.subscriberCredits);
 
 router.get('/paybill-payments',require('../controllers/paybillController').list);
 router.post('/paybill-payments/:id/match',async(req,res)=>{try{return res.json({payment:await require('../services/c2bPayments').matchPayment(req.params.id,req.body,req.admin.sub)});}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Payment matching failed.'});}});

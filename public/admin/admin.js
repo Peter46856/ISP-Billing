@@ -440,7 +440,9 @@
                 const [customer, invoices, receipts, messages] = await Promise.all([api('/subscribers/' + chosen), api('/subscribers/' + chosen + '/invoices?limit=200'), api('/subscribers/' + chosen + '/receipts?limit=200'), api('/subscribers/' + chosen + '/notifications?limit=200')]);
                 if (currentEpoch !== epoch || selection !== selectionVersion) return;
                 const actions = el('div', undefined, 'actions');
-                actions.append(button('Issue invoice', () => {
+                const mayBill = sessionRole !== 'ISP_STAFF' || sessionPermissions.includes('billing.write');
+                if (mayBill) {
+                    actions.append(button('Issue invoice', () => {
                     if (!customer.services.length) return notice('Add a service for this subscriber first.', true);
                     const request_key = crypto.randomUUID();
                     const service = customer.services[0];
@@ -466,23 +468,39 @@
                     modal('Record cash receipt', 'Record only cash already received. Use the unique cashbook reference. Receipts cannot be edited or reassigned.', [field('external_reference', 'Unique cashbook reference', 'text', { pattern: '[A-Za-z0-9._:-]{1,100}' }), amount(), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'CASH_MANUAL' }), 'Confirm cash received');
                 }, true), button('Associate transaction', () => {
                     modal('Associate confirmed transaction', 'Only SUCCESS transactions without Hotspot vouchers qualify. Verify subscriber ownership independently of the payer phone.', [field('transaction_id', 'Transaction ID'), field('external_reference', 'Exact checkout reference'), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'TRANSACTION' }));
-                }, true));
+                    }, true));
+                }
+                const mayMessage = sessionRole !== 'ISP_STAFF' || sessionPermissions.includes('subscribers.write');
                 details.append(el('h3', 'Services'), table([['Service', r => r.service_reference], ['Plan', r => r.plan_name + ' · ' + money(Math.round(Number(r.price_kes) * 100))], ['Access', r => r.access_type], ['PayBill account', r => r.billing_account], ['Live access', r => accessLabel(r)], ['Last router job', r => routerJob(r)], ['Amount due', r => money(r.outstanding_minor)], ['Paid until', r => r.covered_until ? date(r.covered_until) : 'Not paid'], ['Automatic renewal', r => r.auto_billing ? 'Enabled' : 'Off']], customer.services, 'No services yet. Add a service for this subscriber.'));
                 details.append(actions, el('h3', 'Invoices (latest 200)'));
-                details.append(table([['Invoice', r => '#' + r.invoice_number], ['Period', r => date(r.period_start) + ' to ' + date(r.period_end)], ['Due', r => date(r.due_date)], ['Total', r => money(r.total_minor)], ['Outstanding', r => money(r.outstanding_minor)], ['Status', r => badge(r.payment_status)], ['Action', r => {
+                details.append(table([['Invoice', r => '#' + r.invoice_number], ['Period', r => date(r.period_start) + ' to ' + date(r.period_end)], ['Due', r => date(r.due_date)], ['Total', r => money(r.total_minor)], ['Credited', r => money(r.credited_minor)], ['Outstanding', r => money(r.outstanding_minor)], ['Status', r => badge(r.payment_status)], ['Action', r => {
                     const group = el('div'); const pay = button('Allocate payment', () => {
                         const available = receipts.receipts.filter(x => BigInt(x.unallocated_minor) > 0n);
                         if (!available.length) return notice('Record an eligible receipt with available funds first.', true);
                         const request_key = crypto.randomUUID();
                         modal('Allocate payment to invoice #' + r.invoice_number, 'Outstanding: ' + money(r.outstanding_minor) + '. Confirm the amount before saving. Allocations cannot be edited.', [field('receipt_id', 'Receipt', 'select', { options: available.map(x => [x.id, x.external_reference + ' - available ' + money(x.unallocated_minor)]) }), amount(), reason()], d => api('/invoices/' + r.id + '/allocations', 'POST', { ...d, request_key }), 'Allocate payment');
-                    }, true); pay.disabled = BigInt(r.outstanding_minor) === 0n; group.append(pay, button('History', async () => {
+                    }, true);
+                    const credit = button('Credit note', () => {
+                        const request_key = crypto.randomUUID();
+                        modal('Issue credit note for invoice #' + r.invoice_number, 'Outstanding: ' + money(r.outstanding_minor) + '. A credit note is an append-only adjustment: the issued invoice is never edited. It cannot exceed the outstanding balance. Use a new invoice for a positive adjustment.', [
+                            field('category', 'Category', 'select', { options: [['GOODWILL', 'Goodwill'], ['DISCOUNT', 'Approved discount'], ['CORRECTION', 'Correction'], ['WRITE_OFF', 'Write-off']] }),
+                            amount(), reason(),
+                        ], d => api('/credit-notes', 'POST', { ...d, invoice_id: r.id, request_key }), 'Issue credit note', () => update());
+                    }, true);
+                    pay.disabled = !mayBill || BigInt(r.outstanding_minor) === 0n;
+                    credit.disabled = !mayBill || BigInt(r.outstanding_minor) === 0n;
+                    group.append(pay, credit, button('History', async () => {
                         try { const history = await api('/invoices/' + r.id + '/allocations?limit=200'); if (currentEpoch !== epoch) return;
-                            const section = panel('Invoice #' + r.invoice_number + ' allocations', 'Latest 200 entries. A reversal appends a compensating entry; the original row is never edited.'); section.append(table([['Receipt ID', x => el('code', x.receipt_id)], ['Amount', x => money(x.amount_minor)], ['Recorded', x => date(x.created_at)], ['Reason', x => x.reason], ['Reversal', x => x.reversal_id ? el('span', 'Reversed ' + date(x.reversed_at) + ' · ' + x.reversal_reason, 'muted') : button('Reverse', () => modal('Reverse allocation', 'This appends a full-value compensating entry, re-opens the invoice and pauses automatic allocation for the receipt. The original entry is kept. Reason is audited.', [reason()], d => api('/allocations/' + x.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse allocation', () => update()), true)]], history.allocations)); details.append(section); section.scrollIntoView({ block: 'nearest' });
+                            const section = panel('Invoice #' + r.invoice_number + ' allocations', 'Latest 200 entries. A reversal appends a compensating entry; the original row is never edited.'); section.append(table([['Receipt ID', x => el('code', x.receipt_id)], ['Amount', x => money(x.amount_minor)], ['Recorded', x => date(x.created_at)], ['Reason', x => x.reason], ['Reversal', x => x.reversal_id ? el('span', 'Reversed ' + date(x.reversed_at) + ' · ' + x.reversal_reason, 'muted') : (mayBill ? button('Reverse', () => modal('Reverse allocation', 'This appends a full-value compensating entry, re-opens the invoice and pauses automatic allocation for the receipt. The original entry is kept. Reason is audited.', [reason()], d => api('/allocations/' + x.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse allocation', () => update()), true) : el('span', '-', 'muted'))]], history.allocations));
+                            const credits = await api('/invoices/' + r.id + '/credit-notes?limit=200'); if (currentEpoch !== epoch) return;
+                            section.append(el('h3', 'Credit notes'), table([['Recorded', x => date(x.created_at)], ['Category', x => badge(x.category)], ['Amount', x => money(x.amount_minor)], ['Reason', x => x.reason]], credits.credit_notes, 'No credit notes on this invoice.'));
+                            details.append(section); section.scrollIntoView({ block: 'nearest' });
                         } catch (err) { notice(err.message, true); }
                     }, true)); return group;
                 }]], invoices.invoices, 'No invoices yet. Issue the first invoice for this subscriber.'));
-                details.append(el('h3', 'Receipts (latest 200)'), table([['Reference', r => r.external_reference], ['Source', r => r.source], ['Received', r => money(r.amount_minor)], ['Available', r => money(r.unallocated_minor)], ['Date', r => date(r.created_at)], ['Status', r => r.receipt_reversed ? badge('REVERSED') : 'Active'], ['Action', r => r.receipt_reversed ? el('span', 'Reversed', 'muted') : button('Reverse', () => modal('Reverse receipt', 'Reverse only after reversing every allocation from this receipt. The compensating entry is appended; the receipt stays in history. Reason is audited.', [reason()], d => api('/billing-receipts/' + r.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse receipt', () => update()), true)]], receipts.receipts, 'No receipts recorded.'));
+                details.append(el('h3', 'Receipts (latest 200)'), table([['Reference', r => r.external_reference], ['Source', r => r.source], ['Received', r => money(r.amount_minor)], ['Available', r => money(r.unallocated_minor)], ['Date', r => date(r.created_at)], ['Status', r => r.receipt_reversed ? badge('REVERSED') : 'Active'], ['Action', r => r.receipt_reversed ? el('span', 'Reversed', 'muted') : (mayBill ? button('Reverse', () => modal('Reverse receipt', 'Reverse only after reversing every allocation from this receipt. The compensating entry is appended; the receipt stays in history. Reason is audited.', [reason()], d => api('/billing-receipts/' + r.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse receipt', () => update()), true) : el('span', '-', 'muted'))]], receipts.receipts, 'No receipts recorded.'));
                 details.append(el('h3', 'Subscriber messages (latest 200)'), table([['Kind', r => badge(r.kind)], ['Recipient', r => r.recipient], ['Status', r => badge(r.status)], ['Attempts', r => r.attempts], ['Message', r => r.body], ['Queued', r => date(r.created_at)], ['Sent', r => r.sent_at ? date(r.sent_at) : '-'], ['Provider reference', r => r.provider_reference || '-'], ['Action', r => {
+                    if (!mayMessage) return el('span', '-', 'muted');
                     if (r.status === 'QUEUED') return button('Cancel', () => archiveRecord('Cancel queued message', 'Cancelling prevents the SMS worker from submitting this message. The message row is kept with a cancellation reason. Type the recipient number exactly to confirm.', '/notifications/' + r.id + '/cancel', r.recipient, () => 'Queued message cancelled.', update, 'POST', 'Cancel message'), true);
                     if (['SENT', 'FAILED', 'CANCELLED'].includes(r.status)) return button('Delete', () => archiveRecord('Delete message record', 'Only terminal messages can be deleted. This removes the message row but not its invoice, receipt or access history. Type the recipient number exactly to confirm.', '/notifications/' + r.id, r.recipient, () => 'Message record deleted.', update, 'DELETE', 'Delete message'), true);
                     return el('span', 'With SMS worker', 'muted');
@@ -578,7 +596,7 @@
         if (reportTo) params.set('to', reportTo);
         const querySuffix = params.toString() ? '?' + params.toString() : '';
         const data = await api('/reports/summary' + querySuffix);
-        const report = panel('Revenue reports', 'Figures are derived from the same immutable invoice, receipt and reversal ledger used by subscriber balances. Reversals reduce collected totals; issued invoices are never edited. The window uses inclusive calendar days in UTC.');
+        const report = panel('Revenue reports', 'Figures are derived from the same immutable invoice, receipt, reversal and credit-note ledger used by subscriber balances. Reversals reduce collected totals; credit notes reduce outstanding balances without editing issued invoices. The window uses inclusive calendar days in UTC.');
         const controls = el('div', undefined, 'actions');
         const fromLabel = el('label', 'From'), fromInput = el('input');
         fromInput.type = 'date'; fromInput.value = data.range.from; fromInput.setAttribute('aria-label', 'Report start date'); fromLabel.append(fromInput);
@@ -588,7 +606,8 @@
         report.append(controls);
         const stats = el('div', undefined, 'stats');
         [[data.invoices.invoicedMinor, 'Invoiced'], [data.receipts.netMinor, 'Net collected'],
-         [data.invoices.outstandingMinor, 'Outstanding'], [data.receipts.unallocatedMinor, 'Unallocated receipts']]
+         [data.invoices.creditedMinor, 'Credit notes'], [data.invoices.outstandingMinor, 'Outstanding'],
+         [data.receipts.unallocatedMinor, 'Unallocated receipts']]
             .forEach(([value, label]) => { const stat = el('div', undefined, 'stat'); stat.append(el('strong', money(value)), el('span', label)); stats.append(stat); });
         report.append(stats);
         report.append(el('p', `${data.invoices.count} invoices · ${data.receipts.count} receipts · ${data.invoices.paid} paid, ${data.invoices.partial} partial, ${data.invoices.unpaid} unpaid.`, 'muted'));
@@ -599,14 +618,14 @@
             [['Method', r => r.method], ['Receipts', r => r.count], ['Collected', r => money(r.totalMinor)]],
             data.methods, 'No receipts recorded in this window.'));
         report.append(el('h3', 'Monthly issued and collected'), table(
-            [['Month', r => r.month], ['Invoices', r => r.invoices], ['Invoiced', r => money(r.invoicedMinor)], ['Collected', r => money(r.collectedMinor)]],
+            [['Month', r => r.month], ['Invoices', r => r.invoices], ['Invoiced', r => money(r.invoicedMinor)], ['Collected', r => money(r.collectedMinor)], ['Credited', r => money(r.creditedMinor)]],
             data.monthly, 'No invoices issued in this window.'));
         const exports = panel('CSV exports', 'Download the same window as a UTF-8 CSV with a header row. Amounts are in Kenyan shillings. These files are for your own reconciliation; they contain no credentials or network configuration.');
-        [['invoices', 'Invoices'], ['receipts', 'Receipts'], ['payments', 'Payment transactions'], ['reversals', 'Reversals']].forEach(([type, label]) => {
+        [['invoices', 'Invoices', 'invoices'], ['receipts', 'Receipts', 'receipts'], ['payments', 'Payment transactions', 'payments'], ['reversals', 'Reversals', 'reversals'], ['credit_notes', 'Credit notes', 'credit-notes']].forEach(([type, label, file]) => {
             exports.append(button(label + ' CSV', async () => {
                 try {
                     notice('Preparing ' + label.toLowerCase() + ' export…');
-                    await download('/reports/export?type=' + type + querySuffix, 'webcom-' + type + '-' + data.range.from + '-to-' + data.range.to + '.csv');
+                    await download('/reports/export?type=' + type + querySuffix, 'webcom-' + file + '-' + data.range.from + '-to-' + data.range.to + '.csv');
                     notice(label + ' export downloaded.');
                 } catch (err) { notice(err.message, true); }
             }, true));
