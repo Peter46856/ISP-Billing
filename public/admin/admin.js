@@ -5,10 +5,13 @@
     const platformMode = window.location.pathname.startsWith('/platform');
     let token = '', view = 'overview', epoch = 0, offset = 0, subscriberId = '', selectedTenantId = '';
     let reportFrom = '', reportTo = '';
+    let sessionRole = '', sessionPermissions = [], sessionCapabilities = [];
+    let noAccess = false;
     let saving = false;
+    let arrayFields = new Set();
     const showArchived = { subscribers: false, plans: false, routers: false, cpe: false };
     const invitationLinks = new Map();
-    const titles = { overview: platformMode ? 'Platform overview' : 'Operations overview', tenants: 'ISP tenants', 'network-visibility': 'Network visibility', users: 'Administrator accounts', packages: 'Software packages', 'platform-billing': 'ISP billing', notifications: 'Notifications', collection: 'M-Pesa collection', acs: 'CPE, TR-069 & ACS', subscribers: 'Subscribers', plans: 'Service plans', billing: 'Invoices & receipts', transactions: 'Payments', reports: 'Reports & exports', network: 'Routers & network', gateways: 'Payment settings', paybill: 'PayBill receipts', subscription: 'Software subscription', cpe: 'CPE management', fraud: 'Fraud review', exceptions: 'Payment exceptions' };
+    const titles = { overview: platformMode ? 'Platform overview' : 'Operations overview', tenants: 'ISP tenants', 'network-visibility': 'Network visibility', users: 'Administrator accounts', packages: 'Software packages', 'platform-billing': 'ISP billing', notifications: 'Notifications', collection: 'M-Pesa collection', acs: 'CPE, TR-069 & ACS', subscribers: 'Subscribers', plans: 'Service plans', billing: 'Invoices & receipts', transactions: 'Payments', reports: 'Reports & exports', staff: 'Staff & permissions', network: 'Routers & network', gateways: 'Payment settings', paybill: 'PayBill receipts', subscription: 'Software subscription', cpe: 'CPE management', fraud: 'Fraud review', exceptions: 'Payment exceptions' };
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
     const money = value => {
         const n = BigInt(value || '0');
@@ -42,7 +45,9 @@
     function button(label, fn, secondary = false) { const b = el('button', label, secondary ? 'secondary' : ''); b.type = 'button'; b.addEventListener('click', fn); return b; }
     function notice(message, error = false) { $('notice').textContent = message; $('notice').className = error ? 'error' : ''; $('notice').hidden = !message; }
     function logout(message = '') {
-        token = ''; invitationLinks.clear(); $('invitation-dialog').close(); $('invitation-link').value=''; epoch++; subscriberId = ''; $('workspace').hidden = true; $('login-screen').hidden = false;
+        token = ''; invitationLinks.clear(); $('invitation-dialog').close(); $('invitation-link').value=''; epoch++; subscriberId = '';
+        sessionRole = ''; sessionPermissions = []; sessionCapabilities = []; noAccess = false; applyNavPermissions();
+        $('workspace').hidden = true; $('login-screen').hidden = false;
         $('login-error').textContent = message; $('content').replaceChildren(); $('form-dialog').close(); $('fields').replaceChildren(); $('login-form').reset();
         $('user-name').textContent = ''; $('user-role').textContent = platformMode ? 'Platform owner' : 'ISP administrator'; $('user-initials').textContent = 'HB'; $('last-updated').textContent = ''; document.body.classList.remove('nav-open');
         document.querySelectorAll('a[href^="/login.html"]').forEach(a => { a.href = '/login.html'; });
@@ -97,10 +102,50 @@
         $('invitation-expiry').textContent='Expires: '+new Date(result.expires_at).toLocaleString();
         $('copy-status').textContent=''; $('invitation-dialog').showModal(); $('invitation-link').focus(); $('invitation-link').select();
     }
+    function readForm(form) {
+        const data = {};
+        for (const [key, value] of new FormData(form)) {
+            if (key in data) { if (!Array.isArray(data[key])) data[key] = [data[key]]; data[key].push(value); }
+            else data[key] = value;
+        }
+        arrayFields.forEach(name => { if (!Array.isArray(data[name])) data[name] = data[name] === undefined ? [] : [data[name]]; });
+        return data;
+    }
+    const viewPermission = {
+        subscribers: 'subscribers.read', plans: 'plans.read', billing: 'billing.read',
+        transactions: 'payments.read', reports: 'reports.read', paybill: 'payments.read',
+        exceptions: 'payments.read', fraud: 'network.read', network: 'network.read',
+        cpe: 'cpe.read', gateways: 'settings.read', subscription: 'billing.read',
+    };
+    function applyNavPermissions() {
+        document.querySelectorAll('[data-view]').forEach(buttonEl => {
+            const target = buttonEl.dataset.view;
+            if (platformMode || sessionRole !== 'ISP_STAFF') { buttonEl.hidden = false; return; }
+            if (target === 'staff') { buttonEl.hidden = true; return; }
+            if (target === 'overview') {
+                buttonEl.hidden = !['subscribers.read', 'plans.read', 'payments.read'].every(permission => sessionPermissions.includes(permission));
+                return;
+            }
+            const required = viewPermission[target];
+            buttonEl.hidden = !!required && !sessionPermissions.includes(required);
+        });
+    }
     function modal(title, help, fields, submit, saveLabel = 'Save', afterSave) {
         $('form-title').textContent = title; $('form-help').textContent = help; $('fields').replaceChildren(); $('form-error').textContent = ''; $('save').textContent = saveLabel;
+        arrayFields = new Set();
         const labels = [];
         fields.forEach(f => {
+            if (f.type === 'checkboxes') {
+                arrayFields.add(f.name);
+                const group = el('fieldset'), legend = el('legend', f.label); group.append(legend);
+                (f.options || []).forEach(([value, text]) => {
+                    const optionLabel = el('label'), checkbox = el('input');
+                    checkbox.type = 'checkbox'; checkbox.name = f.name; checkbox.value = value;
+                    if (Array.isArray(f.value) && f.value.includes(value)) checkbox.checked = true;
+                    optionLabel.append(checkbox, document.createTextNode(' ' + text)); group.append(optionLabel);
+                });
+                labels.push(group); $('fields').append(group); return;
+            }
             const label = el('label', f.label); const input = el(f.type === 'select' ? 'select' : f.type === 'textarea' ? 'textarea' : 'input');
             input.id = 'field-' + f.name; label.htmlFor = input.id; input.name = f.name; input.required = f.required !== false;
             if (input.tagName === 'INPUT') input.type = f.type;
@@ -125,7 +170,7 @@
             event.preventDefault(); if (saving) return;
             saving = true; $('save').disabled = true; $('close-dialog').disabled = true; $('form-error').textContent = '';
             try {
-                const result = await submit(Object.fromEntries(new FormData($('action-form'))));
+                const result = await submit(readForm($('action-form')));
                 if (result?.invitation_token) invitationLinks.set(result.invitation_id,result);
                 if (token) {
                     $('form-dialog').close();
@@ -499,6 +544,34 @@
         await refresh();
         return section;
     }
+    async function staffContent() {
+        const data = await api('/staff');
+        const permissionLabel = value => value.replace(/\./g, ' · ').replace(/\b[a-z]/g, character => character.toUpperCase());
+        const options = sessionCapabilities.map(value => [value, permissionLabel(value)]);
+        const p = panel('ISP staff accounts', 'Staff accounts start with no access. Grant only the actions each person needs; ISP administrators keep full access and are managed by the platform owner.', button('Invite staff member', () => modal(
+            'Invite staff member',
+            'A one-time sign-in link will be shown for you to copy and share privately; nothing is emailed. Choose the permissions this person may use. They can be changed later.',
+            [{ name: 'permissions', label: 'Allowed actions', type: 'checkboxes', options }],
+            d => api('/staff', 'POST', { permissions: d.permissions }), 'Create invitation')));
+        p.append(table([['Username', r => r.username], ['Permissions', r => r.permissions.length ? r.permissions.map(permissionLabel).join(', ') : el('span', 'No access', 'muted')],
+            ['Status', r => badge(r.is_active ? 'ACTIVE' : 'DISABLED')], ['Actions', r => {
+                const actions = el('div', undefined, 'actions');
+                actions.append(button('Edit access', () => modal('Edit access for ' + r.username,
+                    'Changing permissions signs this member out on their next request. Review the selected actions carefully; staff cannot grant themselves more access.',
+                    [{ name: 'permissions', label: 'Allowed actions', type: 'checkboxes', options, value: r.permissions },
+                     field('confirm', 'Type "' + r.username + '" exactly to confirm', 'text', { autocomplete: 'off' }), reason()],
+                    d => api('/staff/' + r.id, 'PATCH', { permissions: d.permissions, confirm: d.confirm, reason: d.reason }), 'Save access'), true));
+                actions.append(button(r.is_active ? 'Disable' : 'Enable', () => modal((r.is_active ? 'Disable ' : 'Enable ') + r.username,
+                    'Disabling keeps all history but blocks sign-in immediately. Re-enable the account from this row later.',
+                    [field('confirm', 'Type "' + r.username + '" exactly to confirm', 'text', { autocomplete: 'off' }), reason()],
+                    d => api('/staff/' + r.id, 'PATCH', { is_active: !r.is_active, confirm: d.confirm, reason: d.reason }), r.is_active ? 'Disable account' : 'Enable account'), true));
+                if (r.is_active) actions.append(button('Recovery link', () => modal('Recovery link for ' + r.username,
+                    'The member uses this one-time link to choose a new password. Their existing permissions and sign-in name stay unchanged.',
+                    [], () => api('/staff/' + r.id + '/password', 'POST', {}), 'Create link'), true));
+                return actions;
+            }]], data.staff, 'No staff accounts yet. Invite a colleague to give them scoped access.'));
+        return p;
+    }
     async function reportsContent() {
         const params = new URLSearchParams();
         if (reportFrom) params.set('from', reportFrom);
@@ -538,10 +611,18 @@
                 } catch (err) { notice(err.message, true); }
             }, true));
         });
-        const content = el('div'); content.append(report, exports); return content;
+        const content = el('div');
+        content.append(report);
+        if (sessionRole !== 'ISP_STAFF' || sessionPermissions.includes('reports.export')) content.append(exports);
+        return content;
     }
     async function load() {
         if (!token) return;
+        if (noAccess) {
+            $('page-title').textContent = 'Workspace access';
+            $('content').replaceChildren(panel('No workspace access', 'No actions have been granted to this staff account yet. Ask your ISP administrator to enable the permissions you need in Staff & permissions.'));
+            return;
+        }
         const currentEpoch = ++epoch; notice(''); $('page-title').textContent = titles[view]; $('content').setAttribute('aria-busy', 'true');
         document.querySelectorAll('[data-view]').forEach(b => { if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
         $('content').replaceChildren(el('p', 'Loading records...', 'muted'));
@@ -550,7 +631,8 @@
             if (view === 'billing') { await billing(currentEpoch); return; }
             let content;
             if (view === 'reports') { content = await reportsContent(); }
-            if (view === 'overview') {
+            else if (view === 'staff') { content = await staffContent(); }
+            else if (view === 'overview') {
                 const [subs, plans, events] = await Promise.all([api('/subscribers?limit=200'), api('/plans'), api('/payment-events')]);
                 content = el('div'); const stats = el('div', undefined, 'stats');
                 [[subs.subscribers.length, 'Subscribers loaded (up to 200)'], [plans.plans.filter(p => p.is_active).length, 'Active service plans'], [events.events.length, 'Review events (latest 100)']].forEach(([n, text]) => { const stat = el('div', undefined, 'stat'); stat.append(el('strong', n), el('span', text)); stats.append(stat); });
@@ -562,9 +644,12 @@
                 content.append(stats, checklist, p);
             } else if (view === 'subscribers') {
                 const data = await api('/subscribers?limit=50&offset=' + offset + (showArchived.subscribers ? '&include_archived=true' : ''));
-                const actions = el('div', undefined, 'actions'); actions.append(button('Add subscriber', createSubscriber), archivedToggle('subscribers', load));
+                const mayWrite = sessionRole !== 'ISP_STAFF' || sessionPermissions.includes('subscribers.write');
+                const actions = el('div', undefined, 'actions');
+                if (mayWrite) actions.append(button('Add subscriber', createSubscriber));
+                actions.append(archivedToggle('subscribers', load));
                 content = panel('Customer directory', 'Select a subscriber to see their service records. Archived customers retain their financial and message history.', actions);
-                content.append(table([['Reference', r => r.external_reference], ['Name', r => r.display_name], ['Phone', r => r.phone], ['Email', r => r.email || '-'], ['Status', r => r.archived_at ? badge('ARCHIVED') : badge('ACTIVE')], ['Actions', r => { const a = el('div', undefined, 'actions'); a.append(button('Open', () => subscriberDetail(r), true)); if (r.archived_at) a.append(button('Restore', () => restoreRecord('Restore subscriber', 'Restoring returns the customer to normal lists. Their services stay archived until restored individually.', '/subscribers/' + r.id + '/restore', load, 'Subscriber restored.'), true)); else { a.append(button('Edit', () => editSubscriber(r), true), button('Archive / remove', () => archiveRecord('Archive or remove subscriber', 'A subscriber is physically deleted only when they have no services, receipts or message history. Otherwise the record is archived. Archive every service first. Type the customer reference or full name exactly to confirm.', '/subscribers/' + r.id, r.external_reference, result => result.deleted ? 'Subscriber deleted.' : 'Subscriber archived and hidden from normal lists.', load), true)); } return a; }]], data.subscribers, 'No subscribers yet. Add your first customer.'), pager(data.subscribers.length));
+                content.append(table([['Reference', r => r.external_reference], ['Name', r => r.display_name], ['Phone', r => r.phone], ['Email', r => r.email || '-'], ['Status', r => r.archived_at ? badge('ARCHIVED') : badge('ACTIVE')], ['Actions', r => { const a = el('div', undefined, 'actions'); a.append(button('Open', () => subscriberDetail(r), true)); if (mayWrite) { if (r.archived_at) a.append(button('Restore', () => restoreRecord('Restore subscriber', 'Restoring returns the customer to normal lists. Their services stay archived until restored individually.', '/subscribers/' + r.id + '/restore', load, 'Subscriber restored.'), true)); else { a.append(button('Edit', () => editSubscriber(r), true), button('Archive / remove', () => archiveRecord('Archive or remove subscriber', 'A subscriber is physically deleted only when they have no services, receipts or message history. Otherwise the record is archived. Archive every service first. Type the customer reference or full name exactly to confirm.', '/subscribers/' + r.id, r.external_reference, result => result.deleted ? 'Subscriber deleted.' : 'Subscriber archived and hidden from normal lists.', load), true)); } } return a; }]], data.subscribers, 'No subscribers yet. Add your first customer.'), pager(data.subscribers.length));
             } else if (view === 'plans') {
                 const data = await api('/plans' + (showArchived.plans ? '?include_archived=true' : ''));
                 const actions = el('div', undefined, 'actions'); actions.append(button('Add plan', createPlan), archivedToggle('plans', load));
@@ -698,16 +783,23 @@
             token = data.token;
             const identity = await api('/me');
             const user = identity.user || {};
+            sessionRole = user.role || '';
+            sessionPermissions = Array.isArray(user.permissions) ? user.permissions : [];
+            sessionCapabilities = Array.isArray(identity.capabilities) ? identity.capabilities : [];
+            applyNavPermissions();
             const username = user.sub || user.username || '';
             $('context').textContent = identity.tenant?.name || (platformMode ? 'Software owner workspace' : 'ISP administration');
             $('user-name').textContent = username;
             $('user-name').title = username;
-            $('user-role').textContent = user.role === 'SUPER_ADMIN' ? 'Platform owner' : 'ISP administrator';
+            $('user-role').textContent = user.role === 'SUPER_ADMIN' ? 'Platform owner' : user.role === 'ISP_STAFF' ? 'ISP staff' : 'ISP administrator';
             $('user-initials').textContent = initials(username);
             if (identity.tenant) document.querySelectorAll('a[href^="/login.html"]').forEach(a => { a.href = '/login.html?isp=' + encodeURIComponent(identity.tenant.slug); });
             event.target.reset();
             $('login-screen').hidden = true; $('workspace').hidden = false;
-            view = 'overview'; offset = 0;
+            const available = [...document.querySelectorAll('[data-view]')].filter(b => !b.hidden).map(b => b.dataset.view);
+            noAccess = sessionRole === 'ISP_STAFF' && available.length === 0;
+            view = noAccess ? 'overview' : available.includes('overview') ? 'overview' : available[0];
+            offset = 0;
             await load();
             window.scrollTo(0, 0);
             $('main').focus();

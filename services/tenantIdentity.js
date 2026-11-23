@@ -13,28 +13,44 @@ async function authenticate(username, password, role) {
         FROM platform.users u LEFT JOIN platform.tenants t ON t.id = u.tenant_id WHERE u.username = $1`, [username.trim().toLowerCase()]);
     const user = result.rows[0];
     if (!user || !user.is_active || user.role !== role || (user.tenant_id && user.tenant_status !== 'ACTIVE') || !await bcrypt.compare(password, user.password_hash)) return null;
+    return signIspToken(user);
+}
+function signIspToken(user) {
     return jwt.sign({ sub: user.username, uid: user.id, role: user.role, tid: user.tenant_id, ver: user.token_version }, config.auth.jwtSecret,
         { expiresIn: config.auth.jwtExpiresIn, issuer: 'hotspot-platform', audience: 'hotspot-admin' });
 }
-function requireRole(role) {
+async function authenticateIsp(username, password) {
+    if (typeof username !== 'string' || typeof password !== 'string' || Buffer.byteLength(password) > 72) return null;
+    const result = await registryQuery(`SELECT u.*, t.slug, t.name AS tenant_name, t.schema_name, t.status AS tenant_status, t.legacy_config
+        FROM platform.users u LEFT JOIN platform.tenants t ON t.id = u.tenant_id WHERE u.username = $1`, [username.trim().toLowerCase()]);
+    const user = result.rows[0];
+    if (!user || !user.is_active || !['ISP_ADMIN', 'ISP_STAFF'].includes(user.role) || !user.tenant_id ||
+        user.tenant_status !== 'ACTIVE' || !await bcrypt.compare(password, user.password_hash)) return null;
+    return signIspToken(user);
+}
+function authorize(roles, loadPermissions = false) {
     return async (req, res, next) => {
         try {
             const header = req.get('Authorization') || '';
             if (!header.startsWith('Bearer ')) return res.status(401).json({ error: 'Sign in to continue.' });
             const claims = jwt.verify(header.slice(7), config.auth.jwtSecret, { issuer: 'hotspot-platform', audience: 'hotspot-admin', algorithms: ['HS256'] });
-            if (claims.role !== role || typeof claims.uid !== 'string') return res.status(403).json({ error: 'This account cannot access this portal.' });
+            if (!roles.includes(claims.role) || typeof claims.uid !== 'string') return res.status(403).json({ error: 'This account cannot access this portal.' });
             const result = await registryQuery(`SELECT u.id, u.username, u.role, u.tenant_id, u.is_active, u.token_version,
                 t.slug, t.name, t.schema_name, t.status, t.legacy_config
                 FROM platform.users u LEFT JOIN platform.tenants t ON t.id = u.tenant_id WHERE u.id = $1`, [claims.uid]);
             const user = result.rows[0];
-            if (!user || !user.is_active || user.role !== role || user.token_version !== claims.ver || user.tenant_id !== claims.tid) return res.status(401).json({ error: 'Session is no longer valid.' });
-            if (role === 'ISP_ADMIN' && user.status !== 'ACTIVE') return res.status(403).json({ error: 'This ISP account is suspended.' });
-            const platformAccess = role === 'ISP_ADMIN' ? await require('./platformBilling').accessForTenant(user.tenant_id) : { state: 'ACTIVE' };
-            req.admin = { sub: user.username, uid: user.id, role, tenant_id: user.tenant_id, platform_access: platformAccess.state };
-            if (role === 'ISP_ADMIN') {
+            if (!user || !user.is_active || !roles.includes(user.role) || user.token_version !== claims.ver || user.tenant_id !== claims.tid) return res.status(401).json({ error: 'Session is no longer valid.' });
+            if (['ISP_ADMIN', 'ISP_STAFF'].includes(user.role)) {
+                if (user.status !== 'ACTIVE') return res.status(403).json({ error: 'This ISP account is suspended.' });
+                const platformAccess = await require('./platformBilling').accessForTenant(user.tenant_id);
+                const permissions = user.role === 'ISP_STAFF' && loadPermissions
+                    ? (await registryQuery('SELECT permission FROM platform.user_permissions WHERE user_id=$1 ORDER BY permission', [user.id])).rows.map(row => row.permission)
+                    : null;
+                req.admin = { sub: user.username, uid: user.id, role: user.role, tenant_id: user.tenant_id, platform_access: platformAccess.state, permissions };
                 req.tenant = { id: user.tenant_id, slug: user.slug, name: user.name, schema_name: user.schema_name, legacy_config: user.legacy_config };
                 return runWithTenant(req.tenant, next);
             }
+            req.admin = { sub: user.username, uid: user.id, role: user.role, tenant_id: user.tenant_id, platform_access: 'ACTIVE', permissions: null };
             return next();
         } catch (err) {
             if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError' || err.code === '22P02') return res.status(401).json({ error: 'Invalid or expired session.' });
@@ -42,6 +58,8 @@ function requireRole(role) {
         }
     };
 }
+function requireRole(role) { return authorize(Array.isArray(role) ? role : [role]); }
+function requireIspAuth() { return authorize(['ISP_ADMIN', 'ISP_STAFF'], true); }
 async function createTenant(body, actor) {
     const { name, slug, username, password } = body || {};
     if (typeof name !== 'string' || !name.trim() || name.length > 200 || typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]{1,62}$/.test(slug) ||
@@ -86,4 +104,4 @@ async function resetIspPassword(userId, password, actor) {
         await client.query(`INSERT INTO platform.audit_log (actor_id,action,resource_id) VALUES ($1,'RESET_ISP_PASSWORD',$2)`, [actor, userId]);
     });
 }
-module.exports = { authenticate, requireRole, createTenant, addIspAdmin, changeOwnPassword, resetIspPassword };
+module.exports = { authenticate, authenticateIsp, requireRole, requireIspAuth, createTenant, addIspAdmin, changeOwnPassword, resetIspPassword };

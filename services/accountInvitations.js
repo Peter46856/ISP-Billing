@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const { registryTransaction, migrateTenant } = require('../db');
+const { validatePermissions } = require('./adminPermissions');
 const problem = (message,status=400)=>Object.assign(new Error(message),{status});
 const validId = id=>typeof id==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id);
 async function insertInvitation(client,tenantId,role,targetUserId,actor,minutes=1440) {
@@ -32,14 +33,44 @@ async function onboardIsp(body,actor) {
         return {tenant,...invitation};
     });
 }
-async function inviteReset(userId,actor) {
+async function inviteReset(userId,actor,role='ISP_ADMIN') {
     if(!validId(userId)) throw problem('Invalid user.');
     return registryTransaction(async client=>{
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended('owner-setup',0))");
-        const user=(await client.query("SELECT id,tenant_id FROM platform.users WHERE id=$1 AND role='ISP_ADMIN' AND is_active=TRUE FOR UPDATE",[userId])).rows[0];
-        if(!user) throw problem('ISP administrator not found.',404);
+        const user=(await client.query('SELECT id,tenant_id FROM platform.users WHERE id=$1 AND role=$2 AND is_active=TRUE FOR UPDATE',[userId,role])).rows[0];
+        if(!user) throw problem(role==='ISP_STAFF'?'Staff account not found.':'ISP administrator not found.',404);
         await client.query('UPDATE platform.invitations SET used_at=NOW() WHERE target_user_id=$1 AND used_at IS NULL',[user.id]);
-        return insertInvitation(client,user.tenant_id,'ISP_ADMIN',user.id,actor);
+        return insertInvitation(client,user.tenant_id,role,user.id,actor);
+    });
+}
+async function inviteStaff(body,actor) {
+    const {tenant_id,permissions}=body||{};
+    if(!validId(tenant_id)) throw problem('Select an ISP.');
+    const granted=validatePermissions(permissions);
+    return registryTransaction(async client=>{
+        const tenant=(await client.query("SELECT id FROM platform.tenants WHERE id=$1 AND status='ACTIVE' FOR SHARE",[tenant_id])).rows[0];
+        if(!tenant) throw problem('An active ISP is required.',409);
+        const id=crypto.randomUUID();
+        const unusable=await bcrypt.hash(crypto.randomBytes(48).toString('hex'),12);
+        await client.query("INSERT INTO platform.users (id,tenant_id,username,password_hash,role) VALUES ($1,$2,$3,$4,'ISP_STAFF')",
+            [id,tenant_id,'staff_'+id.replace(/-/g,'').slice(0,32),unusable]);
+        for(const permission of granted) await client.query('INSERT INTO platform.user_permissions (user_id,permission) VALUES ($1,$2)',[id,permission]);
+        const invitation=await insertInvitation(client,tenant_id,'ISP_STAFF',id,actor);
+        await client.query("INSERT INTO platform.audit_log (actor_id,action,resource_id,details) VALUES ($1,'INVITE_ISP_STAFF',$2,$3)",
+            [actor,id,JSON.stringify({tenant_id,permissions:granted})]);
+        return {user_id:id,...invitation};
+    });
+}
+async function inviteStaffReset(tenantId,userId,actor) {
+    if(!validId(tenantId)||!validId(userId)) throw problem('Invalid staff account.');
+    return registryTransaction(async client=>{
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('owner-setup',0))");
+        const user=(await client.query("SELECT id FROM platform.users WHERE id=$1 AND tenant_id=$2 AND role='ISP_STAFF' AND is_active=TRUE FOR UPDATE",[userId,tenantId])).rows[0];
+        if(!user) throw problem('Staff account not found.',404);
+        await client.query('UPDATE platform.invitations SET used_at=NOW() WHERE target_user_id=$1 AND used_at IS NULL',[user.id]);
+        const invitation=await insertInvitation(client,tenantId,'ISP_STAFF',user.id,actor);
+        await client.query("INSERT INTO platform.audit_log (actor_id,action,resource_id) VALUES ($1,'RESET_ISP_STAFF_PASSWORD',$2)",[actor,user.id]);
+        return invitation;
     });
 }
 async function ownerSetupInvitation() {
@@ -95,4 +126,4 @@ async function replaceInvitation(id,actor,revokeOnly=false) {
         return insertInvitation(client,invite.tenant_id,'ISP_ADMIN',invite.target_user_id,actor);
     });
 }
-module.exports={inviteIsp,onboardIsp,inviteReset,ownerSetupInvitation,activateAccount,replaceInvitation};
+module.exports={inviteIsp,onboardIsp,inviteReset,inviteStaff,inviteStaffReset,ownerSetupInvitation,activateAccount,replaceInvitation};

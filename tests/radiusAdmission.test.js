@@ -17,7 +17,7 @@ function setup(count = 0, limit = 1) {
         .mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rows: [{ count: String(count) }] }).mockResolvedValueOnce({});
 }
 function app() { const app = express(); app.use(express.json()); app.use('/admin', routes); return app; }
-const auth = () => 'Bearer ' + jwt.sign({ sub: 'operator' }, config.auth.jwtSecret);
+const auth = () => 'Bearer ' + jwt.sign({ sub: 'operator', role: 'admin' }, config.auth.jwtSecret);
 test('accepts both decoded and hex-encoded Class values', () => {
     expect(parseToken('billing:' + token)).toBe(token);
     expect(parseToken('0x' + Buffer.from('billing:' + token).toString('hex'))).toBe(token);

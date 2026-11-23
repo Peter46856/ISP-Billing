@@ -13,7 +13,7 @@ const adminRoutes = require('../routes/adminRoutes');
 const id = '12345678-1234-4234-8234-123456789012';
 const event = { username: 'subscriber', nas_ip: '192.0.2.10', policy_version: '2', session_id: 'session-1', unique_session_id: 'unique-1', status: 'Interim-Update', session_seconds: '300', input_octets: '500', output_octets: '1000' };
 const bridgeAuth = () => 'Basic ' + Buffer.from('billing:' + config.radius.bridgeToken).toString('base64');
-const adminAuth = () => 'Bearer ' + jwt.sign({ sub: 'operator' }, config.auth.jwtSecret);
+const adminAuth = () => 'Bearer ' + jwt.sign({ sub: 'operator', role: 'admin' }, config.auth.jwtSecret);
 let client;
 function app() { const app = express(); app.use(express.json()); app.use('/internal/radius', radiusRoutes); app.use('/admin', adminRoutes); return app; }
 beforeEach(() => {

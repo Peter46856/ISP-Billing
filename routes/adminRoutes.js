@@ -21,6 +21,10 @@ const network = require('../controllers/networkController');
 const subscribers = require('../controllers/subscriberController');
 const reports = require('../controllers/reportController');
 const { requireAdminAuth } = require('../middleware/auth');
+const { requirePermission, requireIspAdmin } = require('../middleware/permissions');
+const { permissionFor, ALL_PERMISSIONS } = require('../services/adminPermissions');
+const invitations = require('../services/accountInvitations');
+const ispStaff = require('../services/ispStaff');
 const { adminLimiter, loginLimiter, paymentInitiationLimiter } = require('../middleware/rateLimiter');
 const cpe = require('../services/cpe');
 
@@ -32,6 +36,9 @@ router.post('/login', loginLimiter, login);
 
 // Everything below requires a valid admin JWT.
 router.use(requireAdminAuth, adminLimiter);
+// Staff accounts are denied by default. New routes must be classified in
+// services/adminPermissions.js or they stay unavailable to staff.
+router.use((req, res, next) => requirePermission(permissionFor(req.method, req.path))(req, res, next));
 // Delinquent ISPs can inspect records and change their password, but cannot
 // modify the ISP workspace. Network sessions and workers are unaffected.
 router.use((req,res,next)=>{
@@ -41,7 +48,7 @@ router.use((req,res,next)=>{
     return next();
 });
 router.post('/password', require('../controllers/accountController').changePassword);
-router.get('/me', (req, res) => res.json({ user: req.admin, tenant: req.tenant ? { id: req.tenant.id, name: req.tenant.name, slug: req.tenant.slug } : null }));
+router.get('/me', (req, res) => res.json({ user: req.admin, tenant: req.tenant ? { id: req.tenant.id, name: req.tenant.name, slug: req.tenant.slug } : null, capabilities: ALL_PERMISSIONS }));
 router.get('/platform-subscription',async(req,res)=>{try{return res.json(await require('../services/platformBilling').tenantSummary(req.admin.tenant_id));}catch(_err){return res.status(503).json({error:'Could not load platform subscription.'});}});
 router.post('/platform-subscription/payment-intents',paymentInitiationLimiter,async(req,res)=>{try{return res.status(202).json(await require('../services/platformPayments').initiate(req.admin.tenant_id,req.body?.phone));}catch(err){return res.status(err.status||503).json({error:err.status?err.message:'Could not start platform payment.'});}});
 const listCpe = async (req,res) => {
@@ -141,5 +148,27 @@ router.get('/reports/export', reports.download);
 router.post('/transactions/:id/mpesa-query', checkMpesaStatus);
 router.get('/transactions/:id/status-checks', listStatusChecks);
 router.get('/provisioning-queue', listProvisioningQueue);
+
+// ISP staff management is available only to the tenant's full administrator.
+const staffGuard = [requireIspAdmin, (req, res, next) => req.admin.tenant_id ? next() : res.status(503).json({ error: 'Staff accounts require multi-ISP mode.' })];
+const staffFail = (res, err) => res.status(err.status || (err.code === '23505' ? 409 : 500))
+    .json({ error: err.status ? err.message : err.code === '23505' ? 'That username is already in use.' : 'Staff operation failed.' });
+router.get('/staff', ...staffGuard, async (req, res) => {
+    try { return res.json({ staff: await ispStaff.list(req.admin.tenant_id) }); }
+    catch (err) { return staffFail(res, err); }
+});
+router.post('/staff', ...staffGuard, async (req, res) => {
+    try {
+        return res.status(201).json(await invitations.inviteStaff({ tenant_id: req.admin.tenant_id, permissions: req.body?.permissions }, req.admin.uid));
+    } catch (err) { return staffFail(res, err); }
+});
+router.patch('/staff/:id', ...staffGuard, async (req, res) => {
+    try { return res.json({ staff: await ispStaff.update(req.admin.tenant_id, req.params.id, req.body, req.admin.uid) }); }
+    catch (err) { return staffFail(res, err); }
+});
+router.post('/staff/:id/password', ...staffGuard, async (req, res) => {
+    try { return res.json(await invitations.inviteStaffReset(req.admin.tenant_id, req.params.id, req.admin.uid)); }
+    catch (err) { return staffFail(res, err); }
+});
 
 module.exports = router;

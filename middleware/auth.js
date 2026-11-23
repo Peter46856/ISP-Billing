@@ -28,7 +28,7 @@ const BCRYPT_ROUNDS = 12;
  * @returns {Promise<string|null>} JWT if valid, null if invalid
  */
 async function authenticateAdmin(username, password) {
-    if (require('../utils/tenantContext').enabled()) return require('../services/tenantIdentity').authenticate(username, password, 'ISP_ADMIN');
+    if (require('../utils/tenantContext').enabled()) return require('../services/tenantIdentity').authenticateIsp(username, password);
     if (username !== config.auth.adminUsername) {
         return null;
     }
@@ -50,7 +50,7 @@ async function authenticateAdmin(username, password) {
  * header. Attaches the decoded payload to req.admin on success.
  */
 function requireAdminAuth(req, res, next) {
-    if (require('../utils/tenantContext').enabled()) return require('../services/tenantIdentity').requireRole('ISP_ADMIN')(req, res, next);
+    if (require('../utils/tenantContext').enabled()) return require('../services/tenantIdentity').requireIspAuth()(req, res, next);
     const authHeader = req.get('Authorization');
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {

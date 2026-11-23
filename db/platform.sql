@@ -14,17 +14,26 @@ CREATE TABLE IF NOT EXISTS platform.users (
  tenant_id UUID REFERENCES platform.tenants(id),
  username VARCHAR(100) NOT NULL UNIQUE CHECK (username = lower(username)),
  password_hash TEXT NOT NULL,
- role VARCHAR(20) NOT NULL CHECK (role IN ('SUPER_ADMIN','ISP_ADMIN')),
+ role VARCHAR(20) NOT NULL CHECK (role IN ('SUPER_ADMIN','ISP_ADMIN','ISP_STAFF')),
  is_active BOOLEAN NOT NULL DEFAULT TRUE,
  token_version INTEGER NOT NULL DEFAULT 1,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
- CHECK ((role = 'SUPER_ADMIN' AND tenant_id IS NULL) OR (role = 'ISP_ADMIN' AND tenant_id IS NOT NULL))
+ CHECK ((role = 'SUPER_ADMIN' AND tenant_id IS NULL) OR (role IN ('ISP_ADMIN','ISP_STAFF') AND tenant_id IS NOT NULL))
 );
 CREATE TABLE IF NOT EXISTS platform.audit_log (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), actor_id UUID REFERENCES platform.users(id),
  action VARCHAR(100) NOT NULL, resource_id UUID, details JSONB NOT NULL DEFAULT '{}',
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ISP_STAFF accounts have no implicit access; permissions are granted per user.
+CREATE TABLE IF NOT EXISTS platform.user_permissions (
+  user_id UUID NOT NULL REFERENCES platform.users(id) ON DELETE CASCADE,
+  permission VARCHAR(60) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, permission)
+);
+CREATE INDEX IF NOT EXISTS idx_user_permissions_user ON platform.user_permissions(user_id);
 
 ALTER TABLE platform.tenants ADD COLUMN IF NOT EXISTS radius_token_hash VARCHAR(64);
 
@@ -33,11 +42,11 @@ CREATE TABLE IF NOT EXISTS platform.invitations (
  token_hash VARCHAR(64) NOT NULL UNIQUE,
  tenant_id UUID REFERENCES platform.tenants(id),
  target_user_id UUID REFERENCES platform.users(id),
- role VARCHAR(20) NOT NULL CHECK (role IN ('SUPER_ADMIN','ISP_ADMIN')),
+ role VARCHAR(20) NOT NULL CHECK (role IN ('SUPER_ADMIN','ISP_ADMIN','ISP_STAFF')),
  expires_at TIMESTAMPTZ NOT NULL,
  used_at TIMESTAMPTZ,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
- CHECK ((role='SUPER_ADMIN' AND tenant_id IS NULL) OR (role='ISP_ADMIN' AND tenant_id IS NOT NULL))
+ CHECK ((role='SUPER_ADMIN' AND tenant_id IS NULL) OR (role IN ('ISP_ADMIN','ISP_STAFF') AND tenant_id IS NOT NULL))
 );
 
 ALTER TABLE platform.invitations ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
