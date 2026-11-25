@@ -196,7 +196,7 @@ const config = Object.freeze({
         serviceNetworkJobDays: toInt(process.env.RETENTION_SERVICE_JOB_DAYS, 14),
         notificationDays: toInt(process.env.RETENTION_NOTIFICATION_DAYS, 90),
         acsActionDays: toInt(process.env.RETENTION_ACS_ACTION_DAYS, 90),
-        auditLogDays: toInt(process.env.RETENTION_AUDIT_LOG_DAYS, 0),
+        trafficLogDays: toInt(process.env.RETENTION_TRAFFIC_LOG_DAYS, 90),
     }),
 
     backup: Object.freeze({

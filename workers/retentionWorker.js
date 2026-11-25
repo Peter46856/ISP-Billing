@@ -7,8 +7,8 @@
  * sent notifications, finished jobs) older than the configured window. Pending
  * or in-flight rows are never touched, and a window of 0 disables that delete.
  *
- * Audit logs default to "keep forever"; set RETENTION_AUDIT_LOG_DAYS to a
- * positive number only if your own retention policy requires it.
+ * Audit logs are immutable and are never deleted by this worker. Traffic
+ * samples are operational evidence and can be aged out with a bounded window.
  */
 
 const config = require('../config/env');
@@ -65,7 +65,7 @@ async function deleteByAge(client, { table, days, batchSize, ageColumn = 'create
 }
 
 async function runTenantRetention() {
-    const { paymentEventDays, statusCheckDays, serviceNetworkJobDays, notificationDays, auditLogDays } = config.retention;
+    const { paymentEventDays, statusCheckDays, serviceNetworkJobDays, notificationDays, trafficLogDays } = config.retention;
     const batchSize = positiveInt(config.retention.batchSize, 5000);
     return withTransaction(async (client) => {
         const deleted = {};
@@ -84,17 +84,15 @@ async function runTenantRetention() {
         deleted.subscriber_notifications = await deleteTerminal(client, {
             table: 'subscriber_notifications', statuses: ['SENT', 'FAILED', 'CANCELLED'], days: notificationDays, batchSize,
         });
-        if (auditLogDays > 0) {
-            deleted.admin_audit_log = await deleteByAge(client, {
-                table: 'admin_audit_log', days: auditLogDays, batchSize,
-            });
-        }
+        deleted.traffic_logs = await deleteByAge(client, {
+            table: 'traffic_logs', days: trafficLogDays, batchSize, ageColumn: 'occurred_at',
+        });
         return deleted;
     });
 }
 
 async function runPlatformRetention() {
-    const { paymentEventDays, notificationDays, acsActionDays, auditLogDays } = config.retention;
+    const { paymentEventDays, notificationDays, acsActionDays } = config.retention;
     const batchSize = positiveInt(config.retention.batchSize, 5000);
     return registryTransaction(async (client) => {
         const deleted = {};
@@ -107,11 +105,6 @@ async function runPlatformRetention() {
         deleted.acs_actions = await deleteTerminal(client, {
             table: 'platform.acs_actions', statuses: ['COMPLETED', 'FAILED'], days: acsActionDays, batchSize,
         });
-        if (auditLogDays > 0) {
-            deleted.audit_log = await deleteByAge(client, {
-                table: 'platform.audit_log', days: auditLogDays, batchSize,
-            });
-        }
         return deleted;
     });
 }

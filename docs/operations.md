@@ -277,8 +277,10 @@ RETENTION_STATUS_CHECK_DAYS=30
 RETENTION_SERVICE_JOB_DAYS=14
 RETENTION_NOTIFICATION_DAYS=90
 RETENTION_ACS_ACTION_DAYS=90
-RETENTION_AUDIT_LOG_DAYS=0         # 0 = keep audit logs forever
+RETENTION_TRAFFIC_LOG_DAYS=90      # storage-only accounting samples
 ```
+
+Audit logs have no window: they are immutable and never deleted.
 
 Each tenant schema and the platform schema are purged in their own
 transaction. One failing schema is logged and does not stop the others. The
@@ -293,8 +295,11 @@ GROUP BY status
 ORDER BY status;
 ```
 
-Keep audit logs for at least as long as your dispute/compliance requirements
-demand. The safe default is forever.
+Traffic logs are mirrored RADIUS accounting samples kept for investigation and
+capacity planning only. They are never rated and cannot affect a balance, so a
+bounded retention window is safe. No invoice, receipt, allocation, reversal,
+credit note, expense or audit row is ever a retention target. See
+[`docs/entity-parity.md`](entity-parity.md) for the full immutability model.
 
 ---
 

@@ -9,7 +9,7 @@ jest.mock('../config/env', () => ({
         serviceNetworkJobDays: 14,
         notificationDays: 90,
         acsActionDays: 90,
-        auditLogDays: 0,
+        trafficLogDays: 90,
     },
 }));
 jest.mock('../db', () => ({
@@ -57,7 +57,7 @@ function deleteQueries(client) {
 
 beforeEach(() => {
     jest.clearAllMocks();
-    config.retention.auditLogDays = 0;
+    config.retention.trafficLogDays = 90;
     config.retention.batchSize = 1000;
 });
 
@@ -130,7 +130,7 @@ describe('deleteByAge', () => {
 });
 
 describe('retention passes', () => {
-    test('tenant pass only deletes terminal rows and skips audit logs by default', async () => {
+    test('tenant pass only deletes terminal rows and never deletes audit logs', async () => {
         const client = makeClient();
         withTransaction.mockImplementation((callback) => callback(client));
 
@@ -146,18 +146,9 @@ describe('retention passes', () => {
         expect(provisioning.params[0]).toEqual(['SUCCESS', 'FAILED_PERMANENTLY']);
         const notifications = deleteQueries(client).find((query) => query.text.includes('subscriber_notifications'));
         expect(notifications.params).toEqual([['SENT', 'FAILED', 'CANCELLED'], 90, 1000]);
-    });
-
-    test('tenant pass deletes audit logs only when configured', async () => {
-        config.retention.auditLogDays = 90;
-        const client = makeClient();
-        withTransaction.mockImplementation((callback) => callback(client));
-
-        const deleted = await runTenantRetention();
-
-        expect(deleted.admin_audit_log).toBe(1);
-        const audit = deleteQueries(client).find((query) => query.text.includes('admin_audit_log'));
-        expect(audit.params).toEqual([90, 1000]);
+        const traffic = deleteQueries(client).find((query) => query.text.includes('traffic_logs'));
+        expect(traffic.params).toEqual([90, 1000]);
+        expect(traffic.text).toContain('occurred_at');
     });
 
     test('clamps a non-positive batch size instead of deleting without a limit', async () => {
@@ -193,7 +184,7 @@ describe('retention passes', () => {
         registryTransaction.mockImplementation((callback) => callback(makeClient()));
 
         const ok = await runRetentionPass();
-        expect(ok.total).toBe(8);
+        expect(ok.total).toBe(9);
         expect(ok.failures).toBe(0);
 
         forEachTenant.mockRejectedValue(new Error('tenant offline'));
