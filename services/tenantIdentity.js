@@ -7,12 +7,16 @@ const config = require('../config/env');
 const { runWithTenant } = require('../utils/tenantContext');
 function problem(message, status = 400) { return Object.assign(new Error(message), { status }); }
 const userPattern = /^[a-z0-9][a-z0-9._@-]{2,99}$/;
+async function recordLogin(userId) {
+    await registryQuery('UPDATE platform.users SET last_login_at = NOW() WHERE id = $1', [userId]).catch(() => {});
+}
 async function authenticate(username, password, role) {
     if (typeof username !== 'string' || typeof password !== 'string' || Buffer.byteLength(password) > 72) return null;
     const result = await registryQuery(`SELECT u.*, t.slug, t.name AS tenant_name, t.schema_name, t.status AS tenant_status, t.legacy_config
         FROM platform.users u LEFT JOIN platform.tenants t ON t.id = u.tenant_id WHERE u.username = $1`, [username.trim().toLowerCase()]);
     const user = result.rows[0];
     if (!user || !user.is_active || user.role !== role || (user.tenant_id && user.tenant_status !== 'ACTIVE') || !await bcrypt.compare(password, user.password_hash)) return null;
+    await recordLogin(user.id);
     return signIspToken(user);
 }
 function signIspToken(user) {
@@ -26,6 +30,7 @@ async function authenticateIsp(username, password) {
     const user = result.rows[0];
     if (!user || !user.is_active || !['ISP_ADMIN', 'ISP_STAFF'].includes(user.role) || !user.tenant_id ||
         user.tenant_status !== 'ACTIVE' || !await bcrypt.compare(password, user.password_hash)) return null;
+    await recordLogin(user.id);
     return signIspToken(user);
 }
 function authorize(roles, loadPermissions = false) {

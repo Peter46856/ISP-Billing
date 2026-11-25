@@ -4,14 +4,14 @@
     const $ = id => document.getElementById(id);
     const platformMode = window.location.pathname.startsWith('/platform');
     let token = '', view = 'overview', epoch = 0, offset = 0, subscriberId = '', selectedTenantId = '';
-    let reportFrom = '', reportTo = '';
+    let reportFrom = '', reportTo = '', expenseFrom = '', expenseTo = '';
     let sessionRole = '', sessionPermissions = [], sessionCapabilities = [];
     let noAccess = false;
     let saving = false;
     let arrayFields = new Set();
     const showArchived = { subscribers: false, plans: false, routers: false, cpe: false };
     const invitationLinks = new Map();
-    const titles = { overview: platformMode ? 'Platform overview' : 'Operations overview', tenants: 'ISP tenants', 'network-visibility': 'Network visibility', users: 'Administrator accounts', packages: 'Software packages', 'platform-billing': 'ISP billing', notifications: 'Notifications', collection: 'M-Pesa collection', acs: 'CPE, TR-069 & ACS', subscribers: 'Subscribers', plans: 'Service plans', billing: 'Invoices & receipts', transactions: 'Payments', reports: 'Reports & exports', staff: 'Staff & permissions', network: 'Routers & network', gateways: 'Payment settings', paybill: 'PayBill receipts', subscription: 'Software subscription', cpe: 'CPE management', fraud: 'Fraud review', exceptions: 'Payment exceptions' };
+    const titles = { overview: platformMode ? 'Platform overview' : 'Operations overview', tenants: 'ISP tenants', 'network-visibility': 'Network visibility', users: 'Administrator accounts', packages: 'Software packages', 'platform-billing': 'ISP billing', notifications: 'Notifications', collection: 'M-Pesa collection', acs: 'CPE, TR-069 & ACS', subscribers: 'Subscribers', 'support-tickets': 'Support tickets', plans: 'Service plans', billing: 'Invoices & receipts', 'customer-balances': 'Customer balances', expenses: 'Expenses & P&L', transactions: 'Payments', reports: 'Reports & exports', staff: 'Staff & permissions', network: 'Routers & network', 'traffic-logs': 'Traffic log', gateways: 'Payment settings', paybill: 'PayBill receipts', subscription: 'Software subscription', cpe: 'CPE management', fraud: 'Fraud review', exceptions: 'Payment exceptions' };
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
     const money = value => {
         const n = BigInt(value || '0');
@@ -112,10 +112,11 @@
         return data;
     }
     const viewPermission = {
-        subscribers: 'subscribers.read', plans: 'plans.read', billing: 'billing.read',
+        subscribers: 'subscribers.read', 'support-tickets': 'subscribers.read', plans: 'plans.read',
+        billing: 'billing.read', 'customer-balances': 'billing.read', expenses: 'billing.read',
         transactions: 'payments.read', reports: 'reports.read', paybill: 'payments.read',
         exceptions: 'payments.read', fraud: 'network.read', network: 'network.read',
-        cpe: 'cpe.read', gateways: 'settings.read', subscription: 'billing.read',
+        'traffic-logs': 'network.read', cpe: 'cpe.read', gateways: 'settings.read', subscription: 'billing.read',
     };
     function applyNavPermissions() {
         document.querySelectorAll('[data-view]').forEach(buttonEl => {
@@ -215,6 +216,13 @@
             field('external_reference', 'Customer reference', 'text', { value: row.external_reference || '', maxLength: 100 }),
             field('phone', 'Kenyan phone number', 'tel', { value: row.phone || '' }),
             field('email', 'Email', 'email', { required: false, value: row.email || '' }),
+            field('address_line1', 'Address line 1', 'text', { required: false, value: row.address_line1 || '', maxLength: 200 }),
+            field('address_line2', 'Address line 2', 'text', { required: false, value: row.address_line2 || '', maxLength: 200 }),
+            field('city', 'Town / city', 'text', { required: false, value: row.city || '', maxLength: 100 }),
+            field('county', 'County', 'text', { required: false, value: row.county || '', maxLength: 100 }),
+            field('postal_code', 'Postal code', 'text', { required: false, value: row.postal_code || '', maxLength: 20 }),
+            field('status', 'Customer status', 'select', { value: row.status || 'ACTIVE', options: [['ACTIVE', 'Active'], ['INACTIVE', 'Inactive'], ['EXPIRED', 'Expired']] }),
+            field('join_date', 'Join date', 'date', { required: false, value: date(row.join_date) === '-' ? '' : date(row.join_date) }),
             reason(),
         ], d => api('/subscribers/' + row.id, 'PATCH', { ...d, email: d.email || null }), 'Save contact',
         refresh ? async () => { await refresh(); return 'Subscriber updated.'; } : undefined);
@@ -224,6 +232,8 @@
         modal('Edit service', 'Changing the plan updates the expected PPPoE rate for future provisioning. Issued invoices keep the amounts captured when they were issued. The service reference can be corrected without changing its permanent PayBill account.', [
             field('service_reference', 'Service reference', 'text', { value: service.service_reference || '', maxLength: 100 }),
             field('plan_id', 'Service plan', 'select', { value: String(service.plan_id), options: available.map(p => [p.id, p.plan_name + (p.is_active ? '' : ' (inactive)')]) }),
+            field('ip_address', 'Assigned IP address (IPv4 or IPv6)', 'text', { required: false, value: service.ip_address || '', maxLength: 45 }),
+            field('expire_date', 'Connection expiry date', 'date', { required: false, value: service.expire_date ? date(service.expire_date) : '' }),
             reason(),
         ], d => api('/services/' + service.id, 'PATCH', { ...d, plan_id: Number(d.plan_id) }), 'Save service', async () => {
             await refresh();
@@ -241,6 +251,13 @@
                 field('display_name', 'Full name', 'text', { maxLength: 200 }),
                 field('phone', 'Kenyan phone number', 'tel'),
                 field('email', 'Email', 'email', { required: false }),
+                field('address_line1', 'Address line 1', 'text', { required: false, maxLength: 200 }),
+                field('address_line2', 'Address line 2', 'text', { required: false, maxLength: 200 }),
+                field('city', 'Town / city', 'text', { required: false, maxLength: 100 }),
+                field('county', 'County', 'text', { required: false, maxLength: 100 }),
+                field('postal_code', 'Postal code', 'text', { required: false, maxLength: 20 }),
+                field('status', 'Customer status', 'select', { value: 'ACTIVE', options: [['ACTIVE', 'Active'], ['INACTIVE', 'Inactive'], ['EXPIRED', 'Expired']] }),
+                field('join_date', 'Join date', 'date', { required: false, value: new Date().toISOString().slice(0, 10) }),
                 field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name + ' — KES ' + p.price_kes]) }),
                 field('access_type', 'Access type', 'select', { value: 'PPPOE', options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }),
                 field('service_reference', 'Service reference (optional)', 'text', { required: false, maxLength: 100, placeholder: 'Generated when blank' }),
@@ -293,7 +310,7 @@
             });
         } catch (err) { notice(err.message, true); }
     }
-    function createPlan() { modal('Add service plan', 'The plan becomes available for new purchases immediately.', [field('plan_name', 'Plan name'), field('price_kes', 'Price in KES', 'number', { min: 0, step: '0.01' }), field('speed_limit_up_down', 'Upload / download rate', 'text', { placeholder: '5M/10M', pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?' }), field('session_duration_mins', 'Duration in minutes', 'number', { min: 1, step: 1 }),field('data_cap_bytes','Hotspot data cap in bytes (blank = unlimited)','text',{required:false,pattern:'[0-9]{1,18}',placeholder:'1000000000 = 1 GB'})], d => api('/plans', 'POST', { ...d, data_cap_bytes:d.data_cap_bytes||null, price_kes: Number(d.price_kes), session_duration_mins: Number(d.session_duration_mins), is_active: true })); }
+    function createPlan() { modal('Add service plan', 'The plan becomes available for new purchases immediately.', [field('plan_name', 'Plan name'), field('price_kes', 'Price in KES', 'number', { min: 0, step: '0.01' }), field('speed_limit_up_down', 'Upload / download rate', 'text', { placeholder: '5M/10M', pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?' }), field('session_duration_mins', 'Duration in minutes', 'number', { min: 1, step: 1 }),field('data_cap_bytes','Hotspot data cap in bytes (blank = unlimited)','text',{required:false,pattern:'[0-9]{1,18}',placeholder:'1000000000 = 1 GB'}),field('validity_days','Plan validity in days (blank = not set)','number',{required:false,min:1,step:1}),field('bandwidth_limit_kbps','Bandwidth limit in kbps (blank = not set)','number',{required:false,min:1,step:1})], d => api('/plans', 'POST', { ...d, data_cap_bytes:d.data_cap_bytes||null, validity_days:d.validity_days||null, bandwidth_limit_kbps:d.bandwidth_limit_kbps||null, price_kes: Number(d.price_kes), session_duration_mins: Number(d.session_duration_mins), is_active: true })); }
     function editPlan(row) {
         modal('Edit service plan', 'Pricing and bandwidth changes affect future purchases, invoices and provisioning only. Issued invoices keep their captured amounts, and existing vouchers keep their purchased terms.', [
             field('plan_name', 'Plan name', 'text', { value: row.plan_name, maxLength: 100 }),
@@ -301,6 +318,8 @@
             field('speed_limit_up_down', 'Upload / download rate', 'text', { value: row.speed_limit_up_down, pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?' }),
             field('session_duration_mins', 'Duration in minutes', 'number', { value: row.session_duration_mins, min: 1, step: 1 }),
             field('data_cap_bytes', 'Hotspot data cap in bytes (blank = unlimited)', 'text', { required: false, value: row.data_cap_bytes ?? '', pattern: '[0-9]{1,18}' }),
+            field('validity_days', 'Plan validity in days (blank = not set)', 'number', { required: false, value: row.validity_days ?? '', min: 1, step: 1 }),
+            field('bandwidth_limit_kbps', 'Bandwidth limit in kbps (blank = not set)', 'number', { required: false, value: row.bandwidth_limit_kbps ?? '', min: 1, step: 1 }),
             field('is_active', 'Available for new purchases', 'select', { value: String(Boolean(row.is_active)), options: [['true', 'Active'], ['false', 'Inactive']] }),
             reason(),
         ], d => api('/plans/' + row.id, 'PATCH', {
@@ -308,6 +327,8 @@
             price_kes: Number(d.price_kes),
             session_duration_mins: Number(d.session_duration_mins),
             data_cap_bytes: d.data_cap_bytes === '' ? null : Number(d.data_cap_bytes),
+            validity_days: d.validity_days === '' ? null : Number(d.validity_days),
+            bandwidth_limit_kbps: d.bandwidth_limit_kbps === '' ? null : Number(d.bandwidth_limit_kbps),
             is_active: d.is_active === 'true',
         }), 'Save plan');
     }
@@ -413,14 +434,15 @@
             const addService = () => {
                 const active = plans.plans.filter(p => p.is_active);
                 if (!active.length) return notice('Create an active service plan first.', true);
-                modal('Add service', 'New services begin as drafts. Network activation is a separate operation.', [field('service_reference', 'Service reference'), field('access_type', 'Access type', 'select', { options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }), field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name]) })], d => api('/subscribers/' + row.id + '/services', 'POST', { ...d, plan_id: Number(d.plan_id) }));
+                modal('Add service', 'New services begin as drafts. Network activation is a separate operation. The IP address and expiry date are connection details only; they do not change billing or issue an invoice.', [field('service_reference', 'Service reference'), field('access_type', 'Access type', 'select', { options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }), field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name]) }), field('ip_address', 'Assigned IP address (optional)', 'text', { required: false, maxLength: 45 }), field('expire_date', 'Connection expiry date (optional)', 'date', { required: false })], d => api('/subscribers/' + row.id + '/services', 'POST', { ...d, plan_id: Number(d.plan_id) }));
             };
             if (customer.archived_at) {
                 header.append(button('Restore subscriber', () => restoreRecord('Restore subscriber', 'Restoring returns the customer to normal lists. Their services stay archived until restored individually.', '/subscribers/' + customer.id + '/restore', () => subscriberDetail(customer), 'Subscriber restored.'), true));
             } else {
                 header.append(button('Add service', addService), button('Edit contact', () => editSubscriber(customer, () => subscriberDetail(customer)), true), button('Archive / remove', () => archiveRecord('Archive or remove subscriber', 'A subscriber is physically deleted only when they have no services, receipts or message history. Otherwise the record is archived and hidden from normal lists. Archive every service first. Type the customer reference or full name exactly to confirm.', '/subscribers/' + customer.id, customer.external_reference, result => result.deleted ? 'Subscriber deleted.' : 'Subscriber archived and hidden from normal lists.', load), true));
             }
-            const container = panel(customer.display_name, 'Customer reference: ' + customer.external_reference + (customer.archived_at ? ' · Archived' : ''), header);
+            const address = [customer.address_line1, customer.address_line2, customer.city, customer.county, customer.postal_code].filter(Boolean).join(', ');
+            const container = panel(customer.display_name, 'Customer reference: ' + customer.external_reference + ' · Status: ' + (customer.status || 'ACTIVE') + ' · Joined: ' + date(customer.join_date) + (customer.archived_at ? ' · Archived' : '') + (address ? ' · ' + address : ''), header);
             container.append(el('p','PayBill accounts are permanent. For PPPoE services the account number is also the PPPoE username. Amount due is the sum of outstanding invoices; paid until is the end of the latest fully paid period. Live access reflects the last router outcome, not just the intended state.', 'muted'));
             container.append(table([['Service', r => r.service_reference], ['Plan', r => r.plan_name + ' · ' + money(Math.round(Number(r.price_kes) * 100))], ['Access', r => r.access_type], ['PPPoE user', r => r.pppoe_username || '—'], ['Status', r => { const wrap = el('div', undefined, 'actions'); wrap.append(badge(r.status)); if (r.archived_at) wrap.append(badge('ARCHIVED')); return wrap; }], ['Live access', r => accessLabel(r)], ['Last router job', r => routerJob(r)], ['Amount due', r => money(r.outstanding_minor)], ['Paid until', r => r.covered_until ? date(r.covered_until) : 'Not paid'], ['Automatic renewal', r => r.auto_billing ? 'Enabled' : 'Off'], ['PayBill account', r => r.billing_account], ['Manage', r => button('Manage service',()=>serviceDetail(customer,r),true)]], data.services, 'No services yet. Add a service to begin billing.'));
             $('content').replaceChildren(button('Back to subscribers', () => load(), true), container);
@@ -449,15 +471,43 @@
                     const today = new Date().toISOString().slice(0, 10);
                     const periodEnd = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
                     const subtotal = String(Math.round(Number(service.price_kes) * 100));
-                    modal('Issue invoice', 'The plan price is pre-filled as the amount owed; change it only for an approved adjustment. Issued invoices cannot be edited. Verify the service, dates and approved tax rate before issuing.', [
+                    modal('Issue invoice', 'The plan price is pre-filled as the amount owed; change it only for an approved adjustment. Add up to three immutable line items to itemise the charge; when any line is filled, its total replaces the subtotal. Issued invoices and line items cannot be edited. Verify the service, dates and approved tax rate before issuing.', [
                         field('service_id', 'Service', 'select', { options: customer.services.map(s => [s.id, s.service_reference + ' · ' + s.plan_name + ' · ' + s.billing_account]) }),
                         field('description', 'Description', 'text', { maxLength: 500, value: service.plan_name + ' subscription' }),
                         field('period_start', 'Period start (inclusive)', 'date', { value: today }),
                         field('period_end', 'Period end (exclusive)', 'date', { value: periodEnd }),
                         field('due_date', 'Due date', 'date', { value: today }),
                         field('subtotal_minor', 'Subtotal in KES minor units', 'text', { pattern: '[1-9][0-9]{0,11}', value: subtotal }),
-                        field('tax_bps', 'Approved tax rate in basis points (0 = no tax)', 'number', { min: 0, max: 10000, step: 1, value: 0 })
-                    ], d => api('/invoices', 'POST', { ...d, tax_bps: Number(d.tax_bps), request_key }), 'Issue invoice');
+                        field('tax_bps', 'Approved tax rate in basis points (0 = no tax)', 'number', { min: 0, max: 10000, step: 1, value: 0 }),
+                        field('item1_description', 'Line 1 description (optional)', 'text', { required: false, maxLength: 500, placeholder: 'e.g. Monthly subscription' }),
+                        field('item1_quantity', 'Line 1 quantity', 'number', { required: false, min: 1, max: 10000, step: 1 }),
+                        field('item1_unit_price_minor', 'Line 1 unit price (minor units)', 'text', { required: false, pattern: '(0|[1-9][0-9]{0,11})' }),
+                        field('item2_description', 'Line 2 description (optional)', 'text', { required: false, maxLength: 500 }),
+                        field('item2_quantity', 'Line 2 quantity', 'number', { required: false, min: 1, max: 10000, step: 1 }),
+                        field('item2_unit_price_minor', 'Line 2 unit price (minor units)', 'text', { required: false, pattern: '(0|[1-9][0-9]{0,11})' }),
+                        field('item3_description', 'Line 3 description (optional)', 'text', { required: false, maxLength: 500 }),
+                        field('item3_quantity', 'Line 3 quantity', 'number', { required: false, min: 1, max: 10000, step: 1 }),
+                        field('item3_unit_price_minor', 'Line 3 unit price (minor units)', 'text', { required: false, pattern: '(0|[1-9][0-9]{0,11})' })
+                    ], d => {
+                        const items = [];
+                        for (let line = 1; line <= 3; line += 1) {
+                            const description = (d['item' + line + '_description'] || '').trim();
+                            const quantity = d['item' + line + '_quantity'];
+                            const unit_price_minor = d['item' + line + '_unit_price_minor'];
+                            if (!description && !quantity && !unit_price_minor) continue;
+                            if (!description || !quantity || !/^(0|[1-9][0-9]{0,11})$/.test(String(unit_price_minor || ''))) throw new Error('Complete every line item you start.');
+                            items.push({ description, quantity: Number(quantity), unit_price_minor: String(unit_price_minor) });
+                        }
+                        const body = { ...d, tax_bps: Number(d.tax_bps), request_key };
+                        for (let line = 1; line <= 3; line += 1) {
+                            delete body['item' + line + '_description']; delete body['item' + line + '_quantity']; delete body['item' + line + '_unit_price_minor'];
+                        }
+                        if (items.length) {
+                            body.items = items;
+                            body.subtotal_minor = items.reduce((sum, item) => sum + BigInt(item.quantity) * BigInt(item.unit_price_minor), 0n).toString();
+                        }
+                        return api('/invoices', 'POST', body);
+                    }, 'Issue invoice');
                     $('field-service_id').addEventListener('change', event => {
                         const chosenService = customer.services.find(s => s.id === event.target.value);
                         if (!chosenService) return;
@@ -465,9 +515,9 @@
                         $('field-subtotal_minor').value = String(Math.round(Number(chosenService.price_kes) * 100));
                     });
                 }), button('Record cash receipt', () => {
-                    modal('Record cash receipt', 'Record only cash already received. Use the unique cashbook reference. Receipts cannot be edited or reassigned.', [field('external_reference', 'Unique cashbook reference', 'text', { pattern: '[A-Za-z0-9._:-]{1,100}' }), amount(), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'CASH_MANUAL' }), 'Confirm cash received');
+                    modal('Record cash receipt', 'Record only cash already received. Use the unique cashbook reference. Receipts cannot be edited or reassigned. Payment method and receiver are permanent receipt metadata.', [field('external_reference', 'Unique cashbook reference', 'text', { pattern: '[A-Za-z0-9._:-]{1,100}' }), field('payment_method', 'Payment method', 'select', { value: 'CASH', options: [['CASH', 'Cash'], ['BANK', 'Bank deposit'], ['MPESA_C2B', 'M-Pesa PayBill'], ['OTHER', 'Other']] }), field('received_by', 'Received by', 'text', { required: false, maxLength: 100, placeholder: 'Defaults to your account' }), amount(), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'CASH_MANUAL' }), 'Confirm cash received');
                 }, true), button('Associate transaction', () => {
-                    modal('Associate confirmed transaction', 'Only SUCCESS transactions without Hotspot vouchers qualify. Verify subscriber ownership independently of the payer phone.', [field('transaction_id', 'Transaction ID'), field('external_reference', 'Exact checkout reference'), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'TRANSACTION' }));
+                    modal('Associate confirmed transaction', 'Only SUCCESS transactions without Hotspot vouchers qualify. Verify subscriber ownership independently of the payer phone. The payment method and receiver are stored with the permanent receipt.', [field('transaction_id', 'Transaction ID'), field('external_reference', 'Exact checkout reference'), field('payment_method', 'Payment method', 'select', { value: 'MOBILE_MONEY', options: [['MOBILE_MONEY', 'Mobile money'], ['MPESA_C2B', 'M-Pesa PayBill'], ['BANK', 'Bank transfer'], ['OTHER', 'Other']] }), field('received_by', 'Received by', 'text', { required: false, maxLength: 100, placeholder: 'Defaults to your account' }), reason()], d => api('/billing-receipts', 'POST', { ...d, subscriber_id: chosen, source: 'TRANSACTION' }));
                     }, true));
                 }
                 const mayMessage = sessionRole !== 'ISP_STAFF' || sessionPermissions.includes('subscribers.write');
@@ -491,14 +541,17 @@
                     credit.disabled = !mayBill || BigInt(r.outstanding_minor) === 0n;
                     group.append(pay, credit, button('History', async () => {
                         try { const history = await api('/invoices/' + r.id + '/allocations?limit=200'); if (currentEpoch !== epoch) return;
-                            const section = panel('Invoice #' + r.invoice_number + ' allocations', 'Latest 200 entries. A reversal appends a compensating entry; the original row is never edited.'); section.append(table([['Receipt ID', x => el('code', x.receipt_id)], ['Amount', x => money(x.amount_minor)], ['Recorded', x => date(x.created_at)], ['Reason', x => x.reason], ['Reversal', x => x.reversal_id ? el('span', 'Reversed ' + date(x.reversed_at) + ' · ' + x.reversal_reason, 'muted') : (mayBill ? button('Reverse', () => modal('Reverse allocation', 'This appends a full-value compensating entry, re-opens the invoice and pauses automatic allocation for the receipt. The original entry is kept. Reason is audited.', [reason()], d => api('/allocations/' + x.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse allocation', () => update()), true) : el('span', '-', 'muted'))]], history.allocations));
+                            const section = panel('Invoice #' + r.invoice_number + ' allocations', 'Latest 200 entries. A reversal appends a compensating entry; the original row is never edited.');
+                            const items = await api('/invoices/' + r.id + '/items'); if (currentEpoch !== epoch) return;
+                            if (items.items.length) section.append(el('h3', 'Line items'), table([['Line', x => x.line_no], ['Description', x => x.description], ['Quantity', x => x.quantity], ['Unit price', x => money(x.unit_price_minor)], ['Total', x => money(x.total_minor)]], items.items, 'No itemised lines.'));
+                            section.append(table([['Receipt ID', x => el('code', x.receipt_id)], ['Amount', x => money(x.amount_minor)], ['Recorded', x => date(x.created_at)], ['Reason', x => x.reason], ['Reversal', x => x.reversal_id ? el('span', 'Reversed ' + date(x.reversed_at) + ' · ' + x.reversal_reason, 'muted') : (mayBill ? button('Reverse', () => modal('Reverse allocation', 'This appends a full-value compensating entry, re-opens the invoice and pauses automatic allocation for the receipt. The original entry is kept. Reason is audited.', [reason()], d => api('/allocations/' + x.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse allocation', () => update()), true) : el('span', '-', 'muted'))]], history.allocations));
                             const credits = await api('/invoices/' + r.id + '/credit-notes?limit=200'); if (currentEpoch !== epoch) return;
                             section.append(el('h3', 'Credit notes'), table([['Recorded', x => date(x.created_at)], ['Category', x => badge(x.category)], ['Amount', x => money(x.amount_minor)], ['Reason', x => x.reason]], credits.credit_notes, 'No credit notes on this invoice.'));
                             details.append(section); section.scrollIntoView({ block: 'nearest' });
                         } catch (err) { notice(err.message, true); }
                     }, true)); return group;
                 }]], invoices.invoices, 'No invoices yet. Issue the first invoice for this subscriber.'));
-                details.append(el('h3', 'Receipts (latest 200)'), table([['Reference', r => r.external_reference], ['Source', r => r.source], ['Received', r => money(r.amount_minor)], ['Available', r => money(r.unallocated_minor)], ['Date', r => date(r.created_at)], ['Status', r => r.receipt_reversed ? badge('REVERSED') : 'Active'], ['Action', r => r.receipt_reversed ? el('span', 'Reversed', 'muted') : (mayBill ? button('Reverse', () => modal('Reverse receipt', 'Reverse only after reversing every allocation from this receipt. The compensating entry is appended; the receipt stays in history. Reason is audited.', [reason()], d => api('/billing-receipts/' + r.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse receipt', () => update()), true) : el('span', '-', 'muted'))]], receipts.receipts, 'No receipts recorded.'));
+                details.append(el('h3', 'Receipts (latest 200)'), table([['Reference', r => r.external_reference], ['Source', r => r.source], ['Method', r => r.payment_method || '-'], ['Received by', r => r.received_by || '-'], ['Received', r => money(r.amount_minor)], ['Available', r => money(r.unallocated_minor)], ['Date', r => date(r.created_at)], ['Status', r => r.receipt_reversed ? badge('REVERSED') : 'Active'], ['Action', r => r.receipt_reversed ? el('span', 'Reversed', 'muted') : (mayBill ? button('Reverse', () => modal('Reverse receipt', 'Reverse only after reversing every allocation from this receipt. The compensating entry is appended; the receipt stays in history. Reason is audited.', [reason()], d => api('/billing-receipts/' + r.id + '/reverse', 'POST', { ...d, request_key: crypto.randomUUID() }), 'Reverse receipt', () => update()), true) : el('span', '-', 'muted'))]], receipts.receipts, 'No receipts recorded.'));
                 details.append(el('h3', 'Subscriber messages (latest 200)'), table([['Kind', r => badge(r.kind)], ['Recipient', r => r.recipient], ['Status', r => badge(r.status)], ['Attempts', r => r.attempts], ['Message', r => r.body], ['Queued', r => date(r.created_at)], ['Sent', r => r.sent_at ? date(r.sent_at) : '-'], ['Provider reference', r => r.provider_reference || '-'], ['Action', r => {
                     if (!mayMessage) return el('span', '-', 'muted');
                     if (r.status === 'QUEUED') return button('Cancel', () => archiveRecord('Cancel queued message', 'Cancelling prevents the SMS worker from submitting this message. The message row is kept with a cancellation reason. Type the recipient number exactly to confirm.', '/notifications/' + r.id + '/cancel', r.recipient, () => 'Queued message cancelled.', update, 'POST', 'Cancel message'), true);
@@ -590,6 +643,70 @@
             }]], data.staff, 'No staff accounts yet. Invite a colleague to give them scoped access.'));
         return p;
     }
+    async function customerBalancesContent() {
+        const data = await api('/customer-balances?limit=200');
+        const p = panel('Customer balances', 'Balances are derived from the immutable invoice, receipt, allocation, reversal and credit-note ledger. Reversals reduce collected totals; credit notes reduce outstanding balances without changing cash collected.');
+        p.append(table([['Customer', r => el('code', r.customer_id)], ['Outstanding', r => money(r.running_balance_minor)], ['Last ledger activity', r => r.last_updated ? new Date(r.last_updated).toLocaleString() : '-']], data.balances, 'No customers yet.'));
+        return p;
+    }
+    async function expensesContent() {
+        const params = new URLSearchParams();
+        if (expenseFrom) params.set('from', expenseFrom);
+        if (expenseTo) params.set('to', expenseTo);
+        const suffix = params.toString() ? '?' + params.toString() : '';
+        const [data, totals] = await Promise.all([api('/expenses?limit=200' + suffix), api('/expenses/totals' + suffix)]);
+        const mayWrite = sessionRole !== 'ISP_STAFF' || sessionPermissions.includes('billing.write');
+        const actions = el('div', undefined, 'actions');
+        if (mayWrite) actions.append(button('Record expense', () => modal('Record expense', 'Expenses are append-only financial evidence. A correction must be entered as a new expense that references the original; existing entries cannot be edited or deleted.', [field('category', 'Category', 'text', { maxLength: 50, placeholder: 'e.g. ROUTER, FUEL, RENT' }), amount(), field('expense_date', 'Expense date', 'date', { value: new Date().toISOString().slice(0, 10) }), field('description', 'Description', 'textarea', { maxLength: 1000 }), field('recorded_by', 'Recorded by', 'text', { required: false, maxLength: 100 })], d => api('/expenses', 'POST', d), 'Record expense')));
+        const fromLabel = el('label', 'From'), fromInput = el('input'); fromInput.type = 'date'; fromInput.value = expenseFrom; fromInput.setAttribute('aria-label', 'Expense start date'); fromLabel.append(fromInput);
+        const toLabel = el('label', 'To'), toInput = el('input'); toInput.type = 'date'; toInput.value = expenseTo; toInput.setAttribute('aria-label', 'Expense end date'); toLabel.append(toInput);
+        actions.append(fromLabel, toLabel, button('Apply range', () => { expenseFrom = fromInput.value; expenseTo = toInput.value; load(); }, true));
+        const p = panel('Expenses and profit & loss', 'Net collected is derived from receipts and receipt reversals. Credit notes reduce invoice balances but are not cash collected. Expense entries are immutable; monthly profit is collected cash minus recorded expenses.', actions);
+        const stats = el('div', undefined, 'stats');
+        [[totals.net_minor, 'Net profit'], [totals.total_minor, 'Expenses in range']].forEach(([value, label]) => { const stat = el('div', undefined, 'stat'); stat.append(el('strong', money(value)), el('span', label)); stats.append(stat); });
+        p.append(stats);
+        p.append(el('h3', 'Monthly profit & loss'), table([['Month', r => r.month], ['Collected', r => money(r.collected_minor)], ['Expenses', r => money(r.expense_minor)], ['Net', r => money(r.net_minor)], ['Entries', r => r.receipt_count + ' receipts · ' + r.expense_count + ' expenses']], totals.profit_loss, 'No collected cash or expenses in this range.'));
+        p.append(el('h3', 'Expenses (latest 200)'), table([['Date', r => date(r.expense_date)], ['Category', r => badge(r.category)], ['Description', r => r.description], ['Amount', r => money(r.amount_minor)], ['Recorded by', r => r.recorded_by || '-']], data.expenses, 'No expenses recorded in this range.'));
+        return p;
+    }
+    async function supportTicketsContent() {
+        const [data, contacts] = await Promise.all([api('/support-tickets?limit=200'), api('/subscribers?limit=200')]);
+        const mayWrite = sessionRole !== 'ISP_STAFF' || sessionPermissions.includes('subscribers.write');
+        const actions = el('div', undefined, 'actions');
+        if (mayWrite) actions.append(button('Open ticket', () => modal('Open support ticket', 'Tickets are operational records. Messages and closure reasons are kept with the ticket; closing, archiving and restoring are audited.', [field('subscriber_id', 'Subscriber', 'select', { options: contacts.subscribers.map(s => [s.id, s.display_name + ' (' + s.external_reference + ')']) }), field('subject', 'Subject', 'text', { maxLength: 200 }), field('description', 'Description', 'textarea', { maxLength: 5000, minLength: 10 }), field('assigned_to', 'Assigned to', 'text', { required: false, maxLength: 100 })], d => api('/support-tickets', 'POST', d), 'Open ticket')));
+        const p = panel('Support tickets', 'Tickets track customer support work separately from billing. They never change invoices, balances or network access.', actions);
+        const detail = el('div');
+        p.append(table([['Subject', r => r.subject], ['Customer', r => r.customer_name || r.external_reference], ['Status', r => badge(r.status)], ['Assigned', r => r.assigned_to || '-'], ['Opened', r => new Date(r.created_at).toLocaleString()], ['Open', r => button('View thread', () => showTicket(r), true)]], data.tickets, 'No support tickets yet.'));
+        p.append(detail);
+        async function showTicket(row) {
+            try {
+                const thread = await api('/support-tickets/' + row.id);
+                const section = panel(thread.ticket.subject, 'Customer: ' + (thread.ticket.customer_name || thread.ticket.external_reference) + ' · Status: ' + thread.ticket.status + (thread.ticket.archived_at ? ' · Archived' : ''));
+                section.append(el('p', thread.ticket.description));
+                section.append(el('h3', 'Messages'), table([['Author', r => r.author], ['Message', r => r.body], ['Posted', r => new Date(r.created_at).toLocaleString()]], thread.messages, 'No messages yet.'));
+                if (mayWrite) {
+                    const controls = el('div', undefined, 'actions');
+                    if (thread.ticket.archived_at) {
+                        controls.append(button('Restore ticket', () => restoreRecord('Restore ticket', 'Restoring returns the ticket to normal lists. Its messages and history are unchanged.', '/support-tickets/' + row.id + '/restore', () => showTicket(row), 'Ticket restored.'), true));
+                    } else {
+                        controls.append(button('Add message', () => modal('Add ticket message', 'Messages are append-only and remain with the ticket.', [field('body', 'Message', 'textarea', { maxLength: 5000 })], d => api('/support-tickets/' + row.id + '/messages', 'POST', d), 'Post message', () => showTicket(row)), true));
+                        if (thread.ticket.status === 'OPEN') controls.append(button('Mark pending', () => api('/support-tickets/' + row.id + '/status', 'PATCH', { status: 'PENDING' }).then(() => showTicket(row)).catch(err => notice(err.message, true)), true));
+                        if (['OPEN', 'PENDING'].includes(thread.ticket.status)) controls.append(button('Resolve', () => modal('Resolve ticket', 'Resolving a ticket records a reason and requires its subject to be typed exactly. The ticket and messages are retained.', [field('confirm', 'Type "' + thread.ticket.subject + '" exactly to confirm', 'text'), reason()], d => api('/support-tickets/' + row.id + '/status', 'PATCH', { status: 'RESOLVED', close_reason: d.reason, confirm: d.confirm }), 'Resolve ticket', () => showTicket(row)), true));
+                        controls.append(button('Archive ticket', () => archiveRecord('Archive ticket', 'Archiving hides the ticket from normal lists and keeps every message. Type the subject exactly to confirm.', '/support-tickets/' + row.id + '/archive', thread.ticket.subject, () => 'Ticket archived.', () => load(), 'POST'), true));
+                    }
+                    section.append(controls);
+                }
+                detail.replaceChildren(section); section.scrollIntoView({ block: 'nearest' });
+            } catch (err) { notice(err.message, true); }
+        }
+        return p;
+    }
+    async function trafficLogsContent() {
+        const data = await api('/traffic-logs?limit=200');
+        const p = panel('Traffic log', 'Storage only. These counters are mirrored from trusted RADIUS accounting for investigation and capacity planning. They are never rated, do not charge quotas and cannot change a subscriber balance.');
+        p.append(table([['Service', r => el('code', r.service_id)], ['Subscriber', r => el('code', r.subscriber_id)], ['Recorded', r => new Date(r.occurred_at).toLocaleString()], ['Bytes in', r => r.bytes_in], ['Bytes out', r => r.bytes_out]], data.samples, 'No traffic samples recorded yet.'));
+        return p;
+    }
     async function reportsContent() {
         const params = new URLSearchParams();
         if (reportFrom) params.set('from', reportFrom);
@@ -650,6 +767,10 @@
             if (view === 'billing') { await billing(currentEpoch); return; }
             let content;
             if (view === 'reports') { content = await reportsContent(); }
+            else if (view === 'customer-balances') { content = await customerBalancesContent(); }
+            else if (view === 'expenses') { content = await expensesContent(); }
+            else if (view === 'support-tickets') { content = await supportTicketsContent(); }
+            else if (view === 'traffic-logs') { content = await trafficLogsContent(); }
             else if (view === 'staff') { content = await staffContent(); }
             else if (view === 'overview') {
                 const [subs, plans, events] = await Promise.all([api('/subscribers?limit=200'), api('/plans'), api('/payment-events')]);
@@ -673,13 +794,13 @@
                 const data = await api('/plans' + (showArchived.plans ? '?include_archived=true' : ''));
                 const actions = el('div', undefined, 'actions'); actions.append(button('Add plan', createPlan), archivedToggle('plans', load));
                 content = panel('Service catalogue', 'Plans define purchase price, bandwidth and access duration. A plan used by a service or voucher is archived instead of deleted.', actions);
-                content.append(table([['Name', r => r.plan_name], ['Price (KES)', r => r.price_kes], ['Rate', r => r.speed_limit_up_down], ['Minutes', r => r.session_duration_mins], ['Hotspot byte cap', r=>r.data_cap_bytes||'Unlimited'], ['Status', r => { const wrap = el('div', undefined, 'actions'); wrap.append(badge(r.is_active ? 'ACTIVE' : 'INACTIVE')); if (r.archived_at) wrap.append(badge('ARCHIVED')); return wrap; }], ['Actions', r => { const a = el('div', undefined, 'actions'); if (r.archived_at) a.append(button('Restore', () => restoreRecord('Restore plan', 'Restoring makes the plan active and available for new purchases again.', '/plans/' + r.id + '/restore', load, 'Plan restored.'), true)); else { a.append(button('Edit', () => editPlan(r), true), button('Archive / remove', () => archiveRecord('Archive or remove plan', 'A plan with services or voucher transactions is archived and made inactive. An unused plan is deleted. Issued invoices and purchased vouchers keep their terms. Type the plan name exactly to confirm.', '/plans/' + r.id, r.plan_name, result => result.deleted ? 'Plan deleted.' : 'Plan archived and made inactive.', load), true)); } return a; }]], data.plans, 'No service plans yet. Add a plan to enable purchases.'));
+                content.append(table([['Name', r => r.plan_name], ['Price (KES)', r => r.price_kes], ['Rate', r => r.speed_limit_up_down], ['Minutes', r => r.session_duration_mins], ['Hotspot byte cap', r=>r.data_cap_bytes||'Unlimited'], ['Validity', r=>r.validity_days?r.validity_days+' days':'Not set'], ['Bandwidth', r=>r.bandwidth_limit_kbps?r.bandwidth_limit_kbps+' kbps':'Not set'], ['Status', r => { const wrap = el('div', undefined, 'actions'); wrap.append(badge(r.is_active ? 'ACTIVE' : 'INACTIVE')); if (r.archived_at) wrap.append(badge('ARCHIVED')); return wrap; }], ['Actions', r => { const a = el('div', undefined, 'actions'); if (r.archived_at) a.append(button('Restore', () => restoreRecord('Restore plan', 'Restoring makes the plan active and available for new purchases again.', '/plans/' + r.id + '/restore', load, 'Plan restored.'), true)); else { a.append(button('Edit', () => editPlan(r), true), button('Archive / remove', () => archiveRecord('Archive or remove plan', 'A plan with services or voucher transactions is archived and made inactive. An unused plan is deleted. Issued invoices and purchased vouchers keep their terms. Type the plan name exactly to confirm.', '/plans/' + r.id, r.plan_name, result => result.deleted ? 'Plan deleted.' : 'Plan archived and made inactive.', load), true)); } return a; }]], data.plans, 'No service plans yet. Add a plan to enable purchases.'));
             } else if (view === 'subscription') {
                 const data=await api('/platform-subscription'); content=panel('Your software subscription','This is the invoice your ISP owes for use of the billing platform. It is separate from subscriber invoices. A late subscription makes this administrator workspace read-only; it never disconnects your subscribers.');
                 content.append(el('p','Access: '+data.access_state+(data.subscription?.package_name?' · Package: '+data.subscription.package_name:' · No package assigned yet.')+' · Amount due: '+money(data.amount_due_minor)));
                 if(data.notices?.length)content.append(el('p','Recorded dunning notices. Nothing is emailed from this screen.','muted'),table([['Stage',r=>badge(r.stage)],['Invoice',r=>'PL-'+r.invoice_number],['Due',r=>date(r.due_at)],['Recorded',r=>date(r.created_at)]],data.notices));
                 content.append(table([['Invoice',r=>'PL-'+r.invoice_number],['Period',r=>date(r.period_start)+' to '+date(r.period_end)],['Base',r=>money(r.base_minor)],['Hotspot clients',r=>r.hotspot_clients+' × '+money(r.hotspot_rate_minor)],['PPPoE clients',r=>r.pppoe_clients+' × '+money(r.pppoe_rate_minor)],['Total',r=>money(r.total_minor)],['Due',r=>date(r.due_at)],['Status',r=>badge(r.status)]],data.invoices,'No software invoice has been issued yet.')); 
-                if(['OPEN','PARTIAL'].some(r=>r.status==='OPEN'||r.status==='PARTIAL'))content.append(button('Pay with M-Pesa',()=>modal('Pay software subscription','Enter the M-Pesa number that should receive the STK prompt. The exact outstanding invoice amount is used; it cannot be changed in the browser.',[field('phone','M-Pesa number','tel',{placeholder:'0712345678',autocomplete:'tel'})],d=>api('/platform-subscription/payment-intents','POST',d),'Send STK prompt')));
+                if(data.invoices.some(r=>r.status==='UNPAID'||r.status==='PARTIAL'))content.append(button('Pay with M-Pesa',()=>modal('Pay software subscription','Enter the M-Pesa number that should receive the STK prompt. The exact outstanding invoice amount is used; it cannot be changed in the browser.',[field('phone','M-Pesa number','tel',{placeholder:'0712345678',autocomplete:'tel'})],d=>api('/platform-subscription/payment-intents','POST',d),'Send STK prompt')));
             } else if (view === 'cpe') {
                 const data=await api('/cpe'+(showArchived.cpe?'?include_archived=true':'')), cpeActions=el('div',undefined,'actions'); cpeActions.append(archivedToggle('cpe',load)); content=panel('CPE management','Your platform owner keeps the CPE inventory and its TR-069/ACS management binding. Each CPE is assigned to one of your PPPoE services. Refresh and reboot commands are recorded and may wait until the CPE next contacts the ACS.',cpeActions);
                 content.append(table([['CPE',r=>r.label],['Service',r=>el('code',r.service_id)],['Model',r=>[r.manufacturer,r.model].filter(Boolean).join(' ')||'—'],['TR-069 / ACS',r=>r.acs_binding_id?el('code',r.acs_device_id):el('span','No active binding','muted')],['Status',r=>r.archived_at?badge('ARCHIVED'):r.acs_binding_id?badge('MANAGED'):badge('INVENTORY')],['Last inform',r=>r.last_inform?new Date(r.last_inform).toLocaleString():'—'],['Actions',r=>{const a=el('div',undefined,'actions');if(r.archived_at)return el('span','Archived — map the CPE again to use it.','muted');if(!r.acs_binding_id)a.append(el('span','No active ACS binding.','muted'));else for(const action of ['REFRESH','REBOOT'])a.append(button(action==='REFRESH'?'Refresh data':'Request reboot',()=>modal(action==='REFRESH'?'Refresh CPE data':'Request CPE reboot',action==='REFRESH'?'GenieACS will refresh the CPE object now when possible, otherwise at its next inform.':'The CPE will reboot if GenieACS can reach it; otherwise the request remains queued until its next inform.',[reason()],d=>api('/cpe/'+r.id+'/actions','POST',{action,reason:d.reason}),action==='REFRESH'?'Refresh data':'Request reboot'),true));a.append(button('Archive / remove CPE',()=>archiveRecord('Archive or remove CPE','A CPE with ACS action history is archived together with its binding; otherwise its inventory record and ACS binding are deleted. Service, billing and payment records are untouched. The same device can be mapped again later.','/cpe/'+r.id,r.label,result=>result.archived?'CPE archived.':'CPE removed.',load,'DELETE','Remove','Type the CPE label, serial number, or ACS device ID exactly to confirm'),true));return a;}]],data.devices,'No CPE has been mapped to this ISP yet. Ask the platform owner to map it to a PPPoE service.'));

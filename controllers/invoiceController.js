@@ -29,7 +29,18 @@ async function get(req, res) {
     if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid invoice ID.' });
     try {
         const result = await query('SELECT * FROM billing_invoice_balances WHERE id = $1', [req.params.id]);
-        return result.rowCount ? res.json({ invoice: result.rows[0] }) : res.status(404).json({ error: 'Invoice not found.' });
+        if (!result.rowCount) return res.status(404).json({ error: 'Invoice not found.' });
+        const items = await query(`SELECT id, line_no, description, quantity, unit_price_minor::text, total_minor::text
+            FROM billing_invoice_items WHERE invoice_id = $1 ORDER BY line_no`, [req.params.id]);
+        return res.json({ invoice: result.rows[0], items: items.rows });
+    } catch (err) { return fail(res, err); }
+}
+async function items(req, res) {
+    if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid invoice ID.' });
+    try {
+        const result = await query(`SELECT id, line_no, description, quantity, unit_price_minor::text, total_minor::text
+            FROM billing_invoice_items WHERE invoice_id = $1 ORDER BY line_no`, [req.params.id]);
+        return res.json({ items: result.rows });
     } catch (err) { return fail(res, err); }
 }
 async function receipt(req, res) {
@@ -97,6 +108,6 @@ async function subscriberCredits(req, res) {
     } catch (err) { return fail(res, err); }
 }
 module.exports = {
-    issue, list, get, receipt, allocate, receipts, allocations, reverseAllocationEntry, reverseReceiptEntry,
+    issue, list, get, items, receipt, allocate, receipts, allocations, reverseAllocationEntry, reverseReceiptEntry,
     issueCredit, invoiceCredits, subscriberCredits,
 };

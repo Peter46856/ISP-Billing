@@ -27,6 +27,7 @@ const invitations = require('../services/accountInvitations');
 const ispStaff = require('../services/ispStaff');
 const { adminLimiter, loginLimiter, paymentInitiationLimiter } = require('../middleware/rateLimiter');
 const cpe = require('../services/cpe');
+const parity = require('../controllers/entityParityController');
 
 const router = express.Router();
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -79,10 +80,25 @@ router.post('/invoices/:id/allocations', invoices.allocate);
 router.get('/invoices/:id/allocations', invoices.allocations);
 router.post('/invoices', invoices.issue);
 router.get('/invoices/:id', invoices.get);
+router.get('/invoices/:id/items', invoices.items);
 router.get('/subscribers/:id/invoices', invoices.list);
 router.post('/credit-notes', invoices.issueCredit);
 router.get('/invoices/:id/credit-notes', invoices.invoiceCredits);
 router.get('/subscribers/:id/credit-notes', invoices.subscriberCredits);
+
+router.get('/customer-balances', parity.customerBalances);
+router.get('/service-connections', parity.serviceConnections);
+router.get('/expenses', parity.listExpenses);
+router.get('/expenses/totals', parity.expenseTotals);
+router.post('/expenses', parity.createExpense);
+router.get('/support-tickets', parity.listTickets);
+router.post('/support-tickets', parity.createTicket);
+router.get('/support-tickets/:id', parity.getTicket);
+router.post('/support-tickets/:id/messages', parity.addTicketMessage);
+router.patch('/support-tickets/:id/status', parity.updateTicketStatus);
+router.post('/support-tickets/:id/archive', parity.archiveTicket);
+router.post('/support-tickets/:id/restore', parity.restoreTicket);
+router.get('/traffic-logs', parity.listTraffic);
 
 router.get('/paybill-payments',require('../controllers/paybillController').list);
 router.post('/paybill-payments/:id/match',async(req,res)=>{try{return res.json({payment:await require('../services/c2bPayments').matchPayment(req.params.id,req.body,req.admin.sub)});}catch(err){return res.status(err.status||500).json({error:err.status?err.message:'Payment matching failed.'});}});

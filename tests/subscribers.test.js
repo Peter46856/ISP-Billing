@@ -48,7 +48,11 @@ test('subscriber creation normalizes phone and audits without treating phone as 
     client.query.mockResolvedValueOnce({ rows: [{ id }] }).mockResolvedValueOnce({});
     const res = await request(app()).post('/admin/subscribers').set('Authorization', auth()).send({ external_reference: ' customer-1 ', display_name: ' Example ', phone: '0712345678' });
     expect(res.status).toBe(201);
-    expect(client.query.mock.calls[0][1]).toEqual(['customer-1', 'Example', '254712345678', null]);
+    const params = client.query.mock.calls[0][1];
+    expect(params.slice(0, 4)).toEqual(['customer-1', 'Example', '254712345678', null]);
+    expect(params.slice(4, 9)).toEqual([null, null, null, null, null]);
+    expect(params[9]).toBe('ACTIVE');
+    expect(params[10]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(client.query.mock.calls[1][1][1]).toBe('CREATE_SUBSCRIBER');
     expect(client.query).toHaveBeenCalledTimes(2);
 });

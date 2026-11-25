@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('crypto');
+const net = require('net');
 const { query, withTransaction } = require('../db');
 const { encryptSecret } = require('../utils/crypto');
 const { issueInvoiceWithClient } = require('../services/invoicing');
@@ -10,10 +11,20 @@ const logger = require('../utils/logger');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCESS_TYPES = ['HOTSPOT', 'PPPOE'];
 const AUTH_MODES = ['LOCAL', 'RADIUS'];
+const CUSTOMER_STATUSES = ['ACTIVE', 'INACTIVE', 'EXPIRED'];
 const text = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const optionalText = (value, max) => value === undefined || value === null || value === ''
     ? null
     : (text(value, max) ? value.trim() : undefined);
+const customerStatus = value => value === undefined || value === null || value === ''
+    ? 'ACTIVE'
+    : (CUSTOMER_STATUSES.includes(value) ? value : undefined);
+const dateOnly = value => value === undefined || value === null || value === ''
+    ? null
+    : (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00.000Z')) ? value : undefined);
+const optionalIp = value => value === undefined || value === null || value === ''
+    ? null
+    : (typeof value === 'string' && net.isIP(value.trim()) ? value.trim() : undefined);
 function problem(message, status) { return Object.assign(new Error(message), { status }); }
 function error(res, err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Reference already exists.' });
@@ -86,22 +97,39 @@ function onboardingInput(body) {
 }
 
 async function createSubscriber(req, res) {
-    const { external_reference, display_name, email = null } = req.body || {};
+    const body = req.body || {};
+    const { external_reference, display_name, email = null } = body;
     if (!text(external_reference, 100) || !text(display_name, 200) ||
         (email !== null && (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))) {
         return res.status(400).json({ error: 'Provide external_reference, display_name, phone, and an optional valid email.' });
     }
+    const profile = {
+        address_line1: optionalText(body.address_line1, 200),
+        address_line2: optionalText(body.address_line2, 200),
+        city: optionalText(body.city, 100),
+        county: optionalText(body.county, 100),
+        postal_code: optionalText(body.postal_code, 20),
+        status: customerStatus(body.status),
+        join_date: dateOnly(body.join_date) || new Date().toISOString().slice(0, 10),
+    };
+    if (Object.values(profile).some(value => value === undefined)) {
+        return res.status(400).json({ error: 'Provide a valid address, ACTIVE/INACTIVE/EXPIRED status, and YYYY-MM-DD join_date.' });
+    }
     let phone;
-    try { phone = normalizeKenyanPhone(req.body.phone); }
+    try { phone = normalizeKenyanPhone(body.phone); }
     catch (_err) { return res.status(400).json({ error: 'Invalid subscriber phone.' }); }
     let onboarding;
-    try { onboarding = onboardingInput(req.body || {}); }
+    try { onboarding = onboardingInput(body); }
     catch (err) { return error(res, err); }
     try {
         const result = await withTransaction(async client => {
-            const subscriberResult = await client.query(`INSERT INTO subscribers (external_reference, display_name, phone, email)
-                VALUES ($1, $2, $3, $4) RETURNING id, external_reference, display_name, phone, email, created_at`,
-            [external_reference.trim(), display_name.trim(), phone, email]);
+            const subscriberResult = await client.query(`INSERT INTO subscribers
+                    (external_reference, display_name, phone, email, address_line1, address_line2, city, county, postal_code, status, join_date)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                RETURNING id, external_reference, display_name, phone, email, address_line1, address_line2, city, county,
+                    postal_code, status, join_date, created_at`,
+            [external_reference.trim(), display_name.trim(), phone, email, profile.address_line1, profile.address_line2,
+                profile.city, profile.county, profile.postal_code, profile.status, profile.join_date]);
             const subscriber = subscriberResult.rows[0];
             await audit(client, req, 'CREATE_SUBSCRIBER', 'subscribers', subscriber.id, onboarding
                 ? { external_reference: external_reference.trim(), plan_id: onboarding.planId, access_type: onboarding.accessType }
@@ -196,7 +224,8 @@ async function listSubscribers(req, res) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: 'Invalid pagination.' });
     const includeArchived = req.query.include_archived === 'true';
     try {
-        const result = await query(`SELECT id, external_reference, display_name, phone, email, archived_at, created_at
+        const result = await query(`SELECT id, external_reference, display_name, phone, email, address_line1, address_line2,
+                city, county, postal_code, status, join_date, archived_at, created_at
             FROM subscribers ${includeArchived ? '' : 'WHERE archived_at IS NULL'}
             ORDER BY created_at DESC, id LIMIT $1 OFFSET $2`, [limit, offset]);
         return res.json({ subscribers: result.rows });
@@ -205,12 +234,16 @@ async function listSubscribers(req, res) {
 async function getSubscriber(req, res) {
     if (!uuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid subscriber ID.' });
     try {
-        const subscriber = await query('SELECT id, external_reference, display_name, phone, email, archived_at, created_at FROM subscribers WHERE id = $1', [req.params.id]);
+        const subscriber = await query(`SELECT id, external_reference, display_name, phone, email, address_line1, address_line2,
+            city, county, postal_code, status, join_date, archived_at, created_at FROM subscribers WHERE id = $1`, [req.params.id]);
         if (!subscriber.rowCount) return res.status(404).json({ error: 'Subscriber not found.' });
         const services = await query(`SELECT s.id, s.billing_account, s.service_reference, s.access_type, s.plan_id,
                 s.archived_at,
-                p.plan_name, p.price_kes, p.speed_limit_up_down, s.status, s.created_at,
-                c.username AS pppoe_username, COALESCE(b.enabled, FALSE) AS auto_billing,
+                p.plan_name, p.price_kes, p.speed_limit_up_down, p.validity_days, p.bandwidth_limit_kbps,
+                s.connection_type, s.ip_address::text AS ip_address, s.expire_date::text AS expire_date,
+                s.status, s.created_at,
+                c.username AS pppoe_username,
+                COALESCE(b.enabled, FALSE) AS auto_billing,
                 COALESCE(b.applied_mode, 'UNKNOWN') AS access_mode,
                 COALESCE(b.manual_hold, FALSE) AS manual_hold,
                 COALESCE(b.admin_disabled, FALSE) AS admin_disabled,
@@ -238,9 +271,15 @@ async function notifications(req, res) {
     } catch (err) { return error(res, err); }
 }
 async function createService(req, res) {
-    const { service_reference, access_type, plan_id } = req.body || {};
+    const body = req.body || {};
+    const { service_reference, access_type, plan_id } = body;
     if (!uuid.test(req.params.id) || !text(service_reference, 100) || !['HOTSPOT', 'PPPOE'].includes(access_type) || !Number.isSafeInteger(plan_id) || plan_id < 1 || plan_id > 2147483647) {
         return res.status(400).json({ error: 'Provide subscriber ID, service_reference, HOTSPOT or PPPOE access_type, and integer plan_id.' });
+    }
+    const ip_address = optionalIp(body.ip_address);
+    const expire_date = dateOnly(body.expire_date);
+    if (ip_address === undefined || expire_date === undefined) {
+        return res.status(400).json({ error: 'Provide a valid IPv4/IPv6 ip_address and YYYY-MM-DD expire_date.' });
     }
     try {
         const service = await withTransaction(async client => {
@@ -249,9 +288,12 @@ async function createService(req, res) {
             if (subscriber.rows[0].archived_at) throw problem('Restore the subscriber before adding a service.', 409);
             const plan = await client.query('SELECT id FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [plan_id]);
             if (!plan.rowCount) throw problem('An active plan is required.', 409);
-            const result = await client.query(`INSERT INTO subscriber_services (subscriber_id, service_reference, access_type, plan_id)
-                VALUES ($1, $2, $3, $4) RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, created_at`,
-            [req.params.id, service_reference.trim(), access_type, plan_id]);
+            const result = await client.query(`INSERT INTO subscriber_services
+                    (subscriber_id, service_reference, access_type, plan_id, ip_address, expire_date)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                RETURNING id, billing_account, subscriber_id, service_reference, access_type, connection_type,
+                    plan_id, ip_address::text AS ip_address, expire_date::text AS expire_date, status, created_at`,
+            [req.params.id, service_reference.trim(), access_type, plan_id, ip_address, expire_date]);
             await audit(client, req, 'CREATE_SERVICE', 'subscriber_services', result.rows[0].id, { subscriber_id: req.params.id, plan_id, access_type });
             return result.rows[0];
         });
@@ -314,7 +356,23 @@ async function updateSubscriber(req, res) {
             else if (typeof body.email !== 'string' || body.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) throw problem('Enter a valid email address or leave it blank.', 400);
             else updates.email = body.email;
         }
-        if (!Object.keys(updates).length) throw problem('Provide at least one contact field to update.', 400);
+        for (const field of ['address_line1', 'address_line2', 'city', 'county', 'postal_code']) {
+            if (body[field] === undefined) continue;
+            const value = optionalText(body[field], field === 'address_line1' || field === 'address_line2' ? 200 : field === 'postal_code' ? 20 : 100);
+            if (value === undefined) throw problem(`Enter a valid ${field.replace('_', ' ')} or leave it blank.`, 400);
+            updates[field] = value;
+        }
+        if (body.status !== undefined) {
+            const status = customerStatus(body.status);
+            if (status === undefined) throw problem('Status must be ACTIVE, INACTIVE or EXPIRED.', 400);
+            updates.status = status;
+        }
+        if (body.join_date !== undefined) {
+            const joinDate = dateOnly(body.join_date);
+            if (joinDate === undefined) throw problem('join_date must be YYYY-MM-DD or blank.', 400);
+            updates.join_date = joinDate || new Date().toISOString().slice(0, 10);
+        }
+        if (!Object.keys(updates).length) throw problem('Provide at least one customer field to update.', 400);
     } catch (err) { return error(res, err); }
     try {
         const subscriber = await withTransaction(async client => {
@@ -325,7 +383,8 @@ async function updateSubscriber(req, res) {
             const values = fields.map(field => updates[field]);
             values.push(req.params.id);
             const result = await client.query(`UPDATE subscribers SET ${fields.map((field, index) => `${field} = $${index + 1}`).join(', ')}, updated_at = NOW()
-                WHERE id = $${values.length} RETURNING id, external_reference, display_name, phone, email, archived_at, created_at`, values);
+                WHERE id = $${values.length} RETURNING id, external_reference, display_name, phone, email,
+                    address_line1, address_line2, city, county, postal_code, status, join_date, archived_at, created_at`, values);
             await lifecycleAudit(client, req, 'UPDATE_SUBSCRIBER', 'subscribers', req.params.id, { fields, reason });
             return result.rows[0];
         });
@@ -398,7 +457,17 @@ async function updateService(req, res) {
             if (!Number.isSafeInteger(body.plan_id) || body.plan_id < 1 || body.plan_id > 2147483647) throw problem('Choose a valid plan.', 400);
             updates.plan_id = body.plan_id;
         }
-        if (!Object.keys(updates).length) throw problem('Provide a service reference or plan to update.', 400);
+        if (body.ip_address !== undefined) {
+            const ip = optionalIp(body.ip_address);
+            if (ip === undefined) throw problem('Provide a valid ip_address or leave it blank.', 400);
+            updates.ip_address = ip;
+        }
+        if (body.expire_date !== undefined) {
+            const expiry = dateOnly(body.expire_date);
+            if (expiry === undefined) throw problem('expire_date must be YYYY-MM-DD or blank.', 400);
+            updates.expire_date = expiry;
+        }
+        if (!Object.keys(updates).length) throw problem('Provide a service reference, plan, IP address or expiry date to update.', 400);
     } catch (err) { return error(res, err); }
     try {
         const service = await withTransaction(async client => {
@@ -414,7 +483,9 @@ async function updateService(req, res) {
             const values = fields.map(field => updates[field]);
             values.push(req.params.id);
             const result = await client.query(`UPDATE subscriber_services SET ${fields.map((field, index) => `${field} = $${index + 1}`).join(', ')}
-                WHERE id = $${values.length} RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, archived_at, created_at`, values);
+                WHERE id = $${values.length} RETURNING id, billing_account, subscriber_id, service_reference, access_type,
+                    connection_type, plan_id, ip_address::text AS ip_address, expire_date::text AS expire_date,
+                    status, archived_at, created_at`, values);
             await lifecycleAudit(client, req, 'UPDATE_SERVICE', 'subscriber_services', req.params.id, {
                 fields, reason, previous_plan_id: current.rows[0].plan_id, plan_id: updates.plan_id,
             });

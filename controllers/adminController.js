@@ -142,16 +142,25 @@ async function listAllPlans(req, res) {
  */
 async function createPlan(req, res) {
     try {
-        const { plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes, is_active } = req.body || {};
+        const { plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes, validity_days, bandwidth_limit_kbps, is_active } = req.body || {};
 
         if (!plan_name || price_kes === undefined || !speed_limit_up_down || !session_duration_mins) {
             return res.status(400).json({ error: 'plan_name, price_kes, speed_limit_up_down, and session_duration_mins are required.' });
         }
+        if (validity_days !== undefined && validity_days !== null && validity_days !== '' && (!Number.isSafeInteger(Number(validity_days)) || Number(validity_days) < 1)) {
+            return res.status(400).json({ error: 'validity_days must be a positive whole number or blank.' });
+        }
+        if (bandwidth_limit_kbps !== undefined && bandwidth_limit_kbps !== null && bandwidth_limit_kbps !== '' && (!Number.isSafeInteger(Number(bandwidth_limit_kbps)) || Number(bandwidth_limit_kbps) < 1)) {
+            return res.status(400).json({ error: 'bandwidth_limit_kbps must be a positive whole number or blank.' });
+        }
 
         const result = await query(
-            `INSERT INTO pricing_plans (plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes, is_active)
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-            [plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes || null, is_active !== false]
+            `INSERT INTO pricing_plans (plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes, validity_days, bandwidth_limit_kbps, is_active)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+            [plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes || null,
+                validity_days === '' || validity_days === undefined ? null : validity_days || null,
+                bandwidth_limit_kbps === '' || bandwidth_limit_kbps === undefined ? null : bandwidth_limit_kbps || null,
+                is_active !== false]
         );
 
         await writeAuditLog(req, 'CREATE_PLAN', 'pricing_plans', result.rows[0].id, req.body);
@@ -199,6 +208,16 @@ async function updatePlan(req, res) {
             if (fields.data_cap_bytes === null || fields.data_cap_bytes === '') updates.data_cap_bytes = null;
             else if (!Number.isSafeInteger(fields.data_cap_bytes) || fields.data_cap_bytes < 0) throw Object.assign(new Error('Data cap must be a non-negative whole number of bytes, or blank.'), { status: 400 });
             else updates.data_cap_bytes = fields.data_cap_bytes;
+        }
+        if (fields.validity_days !== undefined) {
+            if (fields.validity_days === null || fields.validity_days === '') updates.validity_days = null;
+            else if (!Number.isSafeInteger(Number(fields.validity_days)) || Number(fields.validity_days) < 1) throw Object.assign(new Error('Validity days must be a positive whole number or blank.'), { status: 400 });
+            else updates.validity_days = Number(fields.validity_days);
+        }
+        if (fields.bandwidth_limit_kbps !== undefined) {
+            if (fields.bandwidth_limit_kbps === null || fields.bandwidth_limit_kbps === '') updates.bandwidth_limit_kbps = null;
+            else if (!Number.isSafeInteger(Number(fields.bandwidth_limit_kbps)) || Number(fields.bandwidth_limit_kbps) < 1) throw Object.assign(new Error('Bandwidth limit must be a positive whole number of kbps or blank.'), { status: 400 });
+            else updates.bandwidth_limit_kbps = Number(fields.bandwidth_limit_kbps);
         }
         if (fields.is_active !== undefined) {
             if (typeof fields.is_active !== 'boolean') throw Object.assign(new Error('is_active must be a boolean.'), { status: 400 });

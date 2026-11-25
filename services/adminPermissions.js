@@ -49,7 +49,10 @@ function permissionFor(method, path) {
     if (/^\/services\/[^/]+\/vouchers(?:\/|$)/.test(path)) return 'subscribers.' + verb;
     if (/^\/vouchers\//.test(path) || /^\/notifications\//.test(path)) return 'subscribers.write';
     if (/^\/plans(?:\/|$)/.test(path)) return 'plans.' + verb;
+    if (/^\/(customer-balances|expenses|service-connections)(?:\/|$)/.test(path)) return path.startsWith('/service-connections') ? 'subscribers.read' : 'billing.' + verb;
     if (/^\/(invoices|billing-receipts|allocations|credit-notes)(?:\/|$)/.test(path)) return 'billing.' + verb;
+    if (/^\/support-tickets(?:\/|$)/.test(path)) return 'subscribers.' + verb;
+    if (/^\/traffic-logs(?:\/|$)/.test(path)) return 'network.read';
     if (/^\/(transactions|payment-events|settlement-imports|paybill-payments)(?:\/|$)/.test(path)) return 'payments.' + verb;
     if (/^\/(routers|provisioning-queue|fraud-alerts|radius-sessions)(?:\/|$)/.test(path)) return 'network.' + verb;
     if (/^\/services\/[^/]+\/(sessions|network|network-state|radius-policy|login-reservations)(?:\/|$)/.test(path)) return 'network.' + verb;

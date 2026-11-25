@@ -15,7 +15,7 @@ const validId = id => typeof id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-
 
 async function list(tenantId) {
     if (!validId(tenantId)) throw problem('Invalid ISP.', 404);
-    const result = await registryQuery(`SELECT u.id, u.username, u.is_active, u.created_at, u.token_version,
+    const result = await registryQuery(`SELECT u.id, u.username, u.is_active, u.created_at, u.last_login_at, u.token_version,
         COALESCE(array_agg(p.permission ORDER BY p.permission) FILTER (WHERE p.permission IS NOT NULL), '{}') AS permissions
         FROM platform.users u LEFT JOIN platform.user_permissions p ON p.user_id = u.id
         WHERE u.tenant_id = $1 AND u.role = 'ISP_STAFF'
