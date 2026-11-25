@@ -11,9 +11,16 @@ async function audit(client, actor, ip, action, id, details) {
 }
 async function recordReceipt(body, actor, ip) {
     const { subscriber_id, source, external_reference, transaction_id = null, amount_minor, reason } = body || {};
+    const payment_method = body?.payment_method === undefined || body?.payment_method === null || body?.payment_method === ''
+        ? (source === 'CASH_MANUAL' ? 'CASH' : 'MOBILE_MONEY')
+        : String(body.payment_method).trim();
+    const received_by = body?.received_by === undefined || body?.received_by === null || body?.received_by === ''
+        ? (actor || 'SYSTEM')
+        : String(body.received_by).trim();
     if (!uuid(subscriber_id) || !['CASH_MANUAL', 'TRANSACTION'].includes(source) || !key(external_reference) || !reasonValid(reason) ||
+        payment_method.length < 1 || payment_method.length > 40 || received_by.length < 1 || received_by.length > 100 ||
         (source === 'CASH_MANUAL' ? transaction_id !== null || !amount(amount_minor) : !uuid(transaction_id) || amount_minor !== undefined)) {
-        throw problem('Provide subscriber_id, source, external_reference and reason; cash requires amount_minor string, transaction receipts require transaction_id and derive the amount.', 400);
+        throw problem('Provide subscriber_id, source, external_reference and reason; cash requires amount_minor string, transaction receipts require transaction_id and derive the amount. Payment method and received_by must be valid labels.', 400);
     }
     return withTransaction(async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['receipt:' + source + ':' + external_reference]);
@@ -21,7 +28,8 @@ async function recordReceipt(body, actor, ip) {
         if (prior.rowCount) {
             const row = prior.rows[0];
             if (row.subscriber_id !== subscriber_id.toLowerCase() || row.transaction_id !== (transaction_id && transaction_id.toLowerCase()) ||
-                row.reason !== reason.trim() || (source === 'CASH_MANUAL' && row.amount_minor !== amount_minor)) throw problem('Receipt reference was already used with different details.');
+                row.reason !== reason.trim() || row.payment_method !== payment_method || row.received_by !== received_by ||
+                (source === 'CASH_MANUAL' && row.amount_minor !== amount_minor)) throw problem('Receipt reference was already used with different details.');
             return { receipt: row, replayed: true };
         }
         const subscriber = await client.query('SELECT id FROM subscribers WHERE id = $1 FOR SHARE', [subscriber_id]);
@@ -38,9 +46,12 @@ async function recordReceipt(body, actor, ip) {
             minor = (BigInt(parts[0]) * 100n + BigInt((parts[1] || '').padEnd(2, '0'))).toString();
             if (!amount(minor)) throw problem('Transaction amount is outside receipt limits.');
         }
-        const result = await client.query(`INSERT INTO billing_receipts (subscriber_id, source, external_reference, transaction_id, amount_minor, reason)
-            VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [subscriber_id, source, external_reference, transaction_id, minor, reason.trim()]);
-        await audit(client, actor, ip, 'RECORD_BILLING_RECEIPT', result.rows[0].id, { source, external_reference, subscriber_id, amount_minor: minor, reason: reason.trim() });
+        const result = await client.query(`INSERT INTO billing_receipts
+                (subscriber_id, source, external_reference, transaction_id, amount_minor, reason, payment_method, received_by)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [subscriber_id, source, external_reference, transaction_id, minor, reason.trim(), payment_method, received_by]);
+        await audit(client, actor, ip, 'RECORD_BILLING_RECEIPT', result.rows[0].id,
+            { source, external_reference, subscriber_id, amount_minor: minor, reason: reason.trim(), payment_method, received_by });
         return { receipt: result.rows[0], replayed: false };
     });
 }

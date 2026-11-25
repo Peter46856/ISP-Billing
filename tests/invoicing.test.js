@@ -8,6 +8,15 @@ beforeEach(() => { jest.resetAllMocks(); client = { query: jest.fn() }; withTran
 test.each([{ service_id: [body.service_id] }, { subtotal_minor: 100 }, { subtotal_minor: '1.20' }, { subtotal_minor: '-1' }, { subtotal_minor: '1000000000000' }, { tax_bps: undefined }, { tax_bps: 1.5 }, { period_end: '2026-02-30' }, { period_end: '2026-10-01' }, { due_date: '2026-11-31' }])('rejects ambiguous or invalid invoice input %p', patch => {
     expect(() => normalize({ ...body, ...patch })).toThrow();
 });
+test('line items are additive and must equal the invoice subtotal', () => {
+    const itemised = { ...body, items: [
+        { description: 'Monthly access', quantity: 1, unit_price_minor: '10000' },
+        { description: 'Connection fee', quantity: 1, unit_price_minor: '3' },
+    ] };
+    expect(normalize(itemised).items.map(item => item.total_minor)).toEqual(['10000', '3']);
+    expect(() => normalize({ ...itemised, subtotal_minor: '10004' })).toThrow(/equal subtotal/);
+    expect(() => normalize({ ...body, items: [] })).toThrow(/1-100/);
+});
 test('uses exact minor units and half-up rounding, with audit in the same transaction', async () => {
     client.query.mockResolvedValueOnce({}).mockResolvedValueOnce({ rowCount: 0 }).mockResolvedValueOnce({ rowCount: 1, rows: [{ subscriber_id: 'subscriber' }] }).mockResolvedValueOnce({ rowCount: 0 }).mockResolvedValueOnce({ rows: [{ id: 'invoice', total_minor: '11603' }] }).mockResolvedValueOnce({});
     expect((await issueInvoice(body, 'admin', '127.0.0.1')).replayed).toBe(false);

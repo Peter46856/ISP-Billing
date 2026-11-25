@@ -4,6 +4,7 @@ const net = require('net');
 const { withTransaction } = require('../db');
 const { parseToken } = require('./radiusAdmission');
 const { canonicalJson } = require('./paymentEventInbox');
+const { recordFromAccounting } = require('./trafficLogs');
 const bad = message => Object.assign(new Error(message), { status: 400 });
 function value(v, max) { return typeof v === 'string' && v.length > 0 && v.length <= max; }
 function callerStationId(value) {
@@ -107,6 +108,10 @@ async function recordAccounting(body) {
         [nas_id, service_id, sessionKey, event.session_id, event.username, startedAt, eventTime,
             reset || (event.status === 'Stop' ? eventTime : null), event.session_seconds, event.input_bytes, event.output_bytes, event.framed_ip,
             event.unique_session_id, event.admission_token, reset ? 'NAS_RESET' : (event.status === 'Stop' ? 'ACCOUNTING_STOP' : null), event.calling_station_id]);
+        await recordFromAccounting(client, {
+            nas_id, service_id, fingerprint: 'traffic:' + fingerprint, occurred_at: eventTime,
+            bytes_in: event.input_bytes, bytes_out: event.output_bytes,
+        });
         await recordFraudIndicators(client, event, service_id);
         if (event.admission_token) {
             await client.query('UPDATE radius_login_reservations SET claimed_session_id = $1 WHERE token = $2', [sessionKey, event.admission_token]);
