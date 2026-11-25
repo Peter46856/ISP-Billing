@@ -191,6 +191,100 @@ describeDb('retention SQL against real Postgres', () => {
     });
 });
 
+describeDb('entity parity financial records', () => {
+    beforeAll(async () => {
+        if (!CONNECTION) return;
+        const schemaSql = fs.readFileSync(path.join(__dirname, '..', '..', 'db', 'schema.sql'), 'utf8');
+        await withSchema((client) => client.query(schemaSql));
+    });
+
+    beforeEach(async () => {
+        if (!CONNECTION) return;
+        // Each assertion starts from an empty ledger so derived P&L and balance
+        // figures cannot leak between tests in the shared throwaway schema.
+        await withSchema((client) => client.query(`
+            TRUNCATE billing_receipts, billing_allocations, billing_reversals,
+                billing_credit_notes, billing_invoice_items, billing_invoices,
+                traffic_logs, subscriber_services, subscribers, expenses,
+                pricing_plans
+            RESTART IDENTITY CASCADE`));
+    });
+
+    async function ledgerSetup(client, prefix) {
+        const plan = await client.query(`INSERT INTO pricing_plans (plan_name,price_kes,speed_limit_up_down,session_duration_mins)
+            VALUES ('Plan ' || $1,100,'10M/10M',60) RETURNING id`, [prefix]);
+        const subscriber = await client.query(`
+            INSERT INTO subscribers (external_reference,display_name,phone)
+            VALUES ($1,'Integration Customer','254712345678') RETURNING id`, [prefix]);
+        const service = await client.query(`
+            INSERT INTO subscriber_services (subscriber_id,service_reference,access_type,plan_id)
+            VALUES ($1,$2,'PPPOE',$3) RETURNING id`, [subscriber.rows[0].id, prefix + '-service', plan.rows[0].id]);
+        const invoice = await client.query(`
+            INSERT INTO billing_invoices (subscriber_id,service_id,request_key,request_hash,description,
+                period_start,period_end,due_date,subtotal_minor,tax_bps,tax_minor,total_minor)
+            VALUES ($1,$2,$3,$4,'Monthly access','2026-11-01','2026-12-01','2026-11-05',10000,0,0,10000)
+            RETURNING id`, [subscriber.rows[0].id, service.rows[0].id, prefix + '-invoice', prefix + '-hash']);
+        return { subscriberId: subscriber.rows[0].id, serviceId: service.rows[0].id, invoiceId: invoice.rows[0].id };
+    }
+
+    itPg('keeps invoices immutable while itemisation, metadata and reversals are appended', async () => {
+        await withSchema(async (client) => {
+            const { subscriberId, invoiceId } = await ledgerSetup(client, 'it-item');
+
+            await client.query(`INSERT INTO billing_invoice_items (invoice_id,line_no,description,quantity,unit_price_minor,total_minor)
+                VALUES ($1,1,'Monthly access',1,10000,10000)`, [invoiceId]);
+            await client.query(`INSERT INTO billing_receipts (subscriber_id,source,external_reference,amount_minor,reason,payment_method,received_by)
+                VALUES ($1,'CASH_MANUAL','it-cash-1',10000,'Cash received','CASH','Test cashier')`, [subscriberId]);
+            const receipt = await client.query('SELECT id FROM billing_receipts');
+            await client.query(`INSERT INTO billing_allocations (invoice_id,receipt_id,amount_minor,request_key,reason)
+                VALUES ($1,$2,10000,'it-alloc-1','Applied to invoice')`, [invoiceId, receipt.rows[0].id]);
+
+            const balance = await client.query('SELECT paid_minor,outstanding_minor,payment_status FROM billing_invoice_balances');
+            expect(balance.rows[0]).toMatchObject({ paid_minor: '10000', outstanding_minor: '0', payment_status: 'PAID' });
+            const receiptView = await client.query('SELECT payment_method,received_by,allocated_minor,reversed_minor FROM billing_receipt_balances');
+            expect(receiptView.rows[0]).toMatchObject({ payment_method: 'CASH', received_by: 'Test cashier', allocated_minor: '10000', reversed_minor: '0' });
+            const items = await client.query('SELECT line_no,description,total_minor FROM billing_invoice_items');
+            expect(items.rows[0]).toMatchObject({ line_no: 1, description: 'Monthly access', total_minor: '10000' });
+            await expect(client.query('UPDATE billing_invoices SET total_minor=1 WHERE id=$1', [invoiceId])).rejects.toThrow(/immutable/i);
+            await expect(client.query('DELETE FROM billing_receipts WHERE id=$1', [receipt.rows[0].id])).rejects.toThrow(/immutable/i);
+        });
+    });
+
+    itPg('derives collected cash, reversals, expenses and customer balances without editing history', async () => {
+        await withSchema(async (client) => {
+            const { subscriberId, serviceId, invoiceId } = await ledgerSetup(client, 'it-pl');
+
+            await client.query(`INSERT INTO billing_receipts (subscriber_id,source,external_reference,amount_minor,reason,payment_method,received_by)
+                VALUES ($1,'CASH_MANUAL','it-cash-2',10000,'Cash received','CASH','Test cashier')`, [subscriberId]);
+            const receipt = await client.query('SELECT id FROM billing_receipts');
+            await client.query(`INSERT INTO billing_reversals (receipt_id,kind,amount_minor,request_key,reason)
+                VALUES ($1,'RECEIPT',4000,'it-reversal-1','M-Pesa reversal confirmed')`, [receipt.rows[0].id]);
+            await client.query(`INSERT INTO expenses (category,amount_minor,expense_date,description,recorded_by)
+                VALUES ('ROUTER',2500,CURRENT_DATE,'Backup router','Test cashier')`);
+            await client.query(`INSERT INTO billing_credit_notes (subscriber_id,service_id,invoice_id,category,amount_minor,request_key,request_hash,reason)
+                VALUES ($1,$2,$3,'GOODWILL',1000,'it-credit-1','it-credit-hash-1','Service outage')`, [subscriberId, serviceId, invoiceId]);
+
+            const pl = await client.query('SELECT * FROM billing_profit_loss');
+            expect(pl.rows[0]).toMatchObject({ collected_minor: '6000', expense_minor: '2500', net_minor: '3500', receipt_count: 1, expense_count: 1 });
+            const balances = await client.query('SELECT * FROM billing_customer_balances');
+            expect(balances.rows[0]).toMatchObject({ customer_id: subscriberId, running_balance_minor: '9000' });
+            await expect(client.query('UPDATE expenses SET amount_minor=1')).rejects.toThrow(/immutable/i);
+        });
+    });
+
+    itPg('stores traffic samples without changing any financial ledger', async () => {
+        await withSchema(async (client) => {
+            const { subscriberId, serviceId } = await ledgerSetup(client, 'it-traffic');
+            await client.query(`INSERT INTO traffic_logs (subscriber_id,service_id,bytes_in,bytes_out,occurred_at,event_fingerprint)
+                VALUES ($1,$2,1000,2000,NOW(),'it-traffic-fingerprint')`, [subscriberId, serviceId]);
+            const sample = await client.query('SELECT bytes_in,bytes_out FROM traffic_logs');
+            expect(sample.rows[0]).toMatchObject({ bytes_in: '1000', bytes_out: '2000' });
+            const balances = await client.query('SELECT outstanding_minor FROM billing_invoice_balances');
+            expect(balances.rows[0]).toMatchObject({ outstanding_minor: '10000' });
+        });
+    });
+});
+
 describeDb('backup script against real Postgres', () => {
     itPg('dumps, verifies and checksums the database', async () => {
         const directory = tempDir('hb-it-backup-');
