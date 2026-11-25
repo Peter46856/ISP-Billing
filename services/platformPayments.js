@@ -68,8 +68,12 @@ async function accessToken(settings) {
 async function initiate(tenantId, phone) {
     if (!id(tenantId)) throw problem('Invalid ISP account.');
     const normalizedPhone = normalizeKenyanPhone(phone);
-    const invoice = (await registryQuery(`SELECT id,invoice_number,total_minor,paid_minor,status FROM platform.subscription_invoices
-      WHERE tenant_id=$1 AND status IN ('OPEN','PARTIAL') ORDER BY due_at,id LIMIT 1`, [tenantId])).rows[0];
+    // Payment state and paid totals are derived from append-only receipts.
+    // The historical invoice row is never updated after it is issued.
+    const invoice = (await registryQuery(`SELECT id,invoice_number,total_minor,paid_minor,outstanding_minor,payment_status
+      FROM platform.subscription_invoice_balances
+      WHERE tenant_id=$1 AND payment_status IN ('UNPAID','PARTIAL') AND legacy_status <> 'VOID'
+      ORDER BY due_at,id LIMIT 1`, [tenantId])).rows[0];
     if (!invoice) throw problem('There is no unpaid platform invoice.', 409);
     const due = BigInt(invoice.total_minor) - BigInt(invoice.paid_minor);
     if (due <= 0n || due % 100n !== 0n) throw problem('This invoice cannot be collected by STK. Contact the platform owner for an adjustment.', 409);
@@ -127,10 +131,19 @@ async function settleCallback(body) {
         const amount = metadata(callback.CallbackMetadata?.Item, 'Amount'), receipt = metadata(callback.CallbackMetadata?.Item, 'MpesaReceiptNumber'), phone = metadata(callback.CallbackMetadata?.Item, 'PhoneNumber');
         const amountMinor = typeof amount === 'number' && Number.isFinite(amount) ? BigInt(Math.round(amount * 100)) : null;
         if (!amountMinor || amountMinor !== BigInt(attempt.amount_minor) || typeof receipt !== 'string' || !receipt || normalizeKenyanPhone(phone) !== attempt.phone) throw problem('M-Pesa callback does not match the pending platform invoice.');
-        const invoice = (await client.query('SELECT * FROM platform.subscription_invoices WHERE id=$1 FOR UPDATE', [attempt.invoice_id])).rows[0];
-        if (!invoice || BigInt(invoice.total_minor) - BigInt(invoice.paid_minor) < amountMinor) throw problem('Platform invoice balance changed before settlement.');
-        const paid = BigInt(invoice.paid_minor) + amountMinor, status = paid === BigInt(invoice.total_minor) ? 'PAID' : 'PARTIAL';
-        await client.query('UPDATE platform.subscription_invoices SET paid_minor=$1,status=$2 WHERE id=$3', [paid.toString(), status, invoice.id]);
+        const invoice = (await client.query('SELECT id,total_minor FROM platform.subscription_invoices WHERE id=$1 FOR SHARE', [attempt.invoice_id])).rows[0];
+        const balance = (await client.query('SELECT paid_minor,outstanding_minor FROM platform.subscription_invoice_balances WHERE id=$1', [attempt.invoice_id])).rows[0];
+        if (!invoice || !balance || BigInt(balance.outstanding_minor) < amountMinor ||
+            BigInt(balance.paid_minor) + amountMinor > BigInt(invoice.total_minor)) {
+            throw problem('Platform invoice balance changed before settlement.');
+        }
+        await client.query(`INSERT INTO platform.subscription_receipts
+                (tenant_id,invoice_id,request_key,provider_reference,amount_minor,payment_method,received_by)
+            VALUES ($1,$2,$3,$4,$5,'MPESA_DARAJA','SYSTEM')`,
+        [attempt.tenant_id, invoice.id, 'platform-stk:' + attempt.id, receipt, amountMinor.toString()]);
+        await client.query(`INSERT INTO platform.audit_log (actor_id,action,resource_id,details)
+            VALUES (NULL,'RECORD_PLATFORM_SUBSCRIPTION_RECEIPT',$1,$2)`,
+        [invoice.id, JSON.stringify({ receipt, amount_minor: amountMinor.toString(), invoice_id: invoice.id })]);
         await client.query("UPDATE platform.payment_attempts SET status='SUCCESS',receipt_reference=$1,provider_result=$2,updated_at=NOW() WHERE id=$3", [receipt, JSON.stringify({ code: callback.ResultCode, description: callback.ResultDesc }), attempt.id]);
         return { status: 'SUCCESS' };
     });

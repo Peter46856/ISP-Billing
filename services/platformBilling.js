@@ -100,7 +100,8 @@ async function accessForTenant(tenantId) {
     const sub = (await registryQuery(`SELECT s.*,p.grace_days,p.name AS package_name FROM platform.tenant_subscriptions s
         LEFT JOIN platform.subscription_packages p ON p.id=s.package_id WHERE s.tenant_id=$1`, [tenantId])).rows[0];
     if (!sub || !sub.package_id) return { state: 'ACTIVE', subscription: null };
-    const unpaid = (await registryQuery(`SELECT due_at FROM platform.subscription_invoices WHERE tenant_id=$1 AND status IN ('OPEN','PARTIAL')
+    const unpaid = (await registryQuery(`SELECT due_at FROM platform.subscription_invoice_balances
+        WHERE tenant_id=$1 AND payment_status IN ('UNPAID','PARTIAL') AND legacy_status <> 'VOID'
         ORDER BY due_at,id LIMIT 1`, [tenantId])).rows[0];
     const state = unpaid && new Date(unpaid.due_at).getTime() < Date.now() ? 'READ_ONLY' : unpaid ? 'GRACE' : 'ACTIVE';
     return { state, subscription: { ...sub, access_state: state } };
@@ -108,8 +109,12 @@ async function accessForTenant(tenantId) {
 
 async function listInvoices(tenantId) {
     if (!id(tenantId)) throw problem('Invalid ISP.');
+    // Derived payment state keeps issued invoices immutable: receipts are
+    // appended and every balance/status is calculated from them.
     return (await registryQuery(`SELECT id,invoice_number,period_start,period_end,issued_at,due_at,base_minor::text,hotspot_clients,hotspot_rate_minor::text,
-      pppoe_clients,pppoe_rate_minor::text,total_minor::text,paid_minor::text,status FROM platform.subscription_invoices WHERE tenant_id=$1 ORDER BY period_start DESC,id DESC LIMIT 100`, [tenantId])).rows;
+      pppoe_clients,pppoe_rate_minor::text,total_minor::text,paid_minor::text,outstanding_minor::text,
+      payment_status AS status, legacy_status FROM platform.subscription_invoice_balances
+      WHERE tenant_id=$1 ORDER BY period_start DESC,id DESC LIMIT 100`, [tenantId])).rows;
 }
 
 async function issueCurrentInvoice(tenantId, actor) {
@@ -131,7 +136,8 @@ async function listNotices(tenantId) {
 
 async function recordDunningNotices(client, asOf) {
     const invoices = (await client.query(`SELECT id, tenant_id, due_at::date::text AS due_on
-        FROM platform.subscription_invoices WHERE status IN ('OPEN', 'PARTIAL')`)).rows;
+        FROM platform.subscription_invoice_balances
+        WHERE payment_status IN ('UNPAID', 'PARTIAL') AND legacy_status <> 'VOID'`)).rows;
     let recorded = 0;
     for (const invoice of invoices) {
         for (const stage of reachedStages(invoice.due_on, asOf)) {
@@ -147,7 +153,7 @@ async function tenantSummary(tenantId) {
     const access = await accessForTenant(tenantId);
     const invoices = await listInvoices(tenantId);
     const notices = await listNotices(tenantId);
-    const unpaid = invoices.filter(row => ['OPEN', 'PARTIAL'].includes(row.status));
+    const unpaid = invoices.filter(row => ['UNPAID', 'PARTIAL'].includes(row.status));
     return { access_state: access.state, subscription: access.subscription && { package_name: access.subscription.package_name, period_start: access.subscription.period_start, period_end: access.subscription.period_end }, invoices, notices, amount_due_minor: unpaid.reduce((sum, row) => sum + (BigInt(row.total_minor) - BigInt(row.paid_minor)), 0n).toString() };
 }
 
