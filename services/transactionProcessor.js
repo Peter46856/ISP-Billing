@@ -15,13 +15,13 @@ const AMOUNT_TOLERANCE_KES = 0.5;
 
 async function resolvePricingPlan(client, transactionRow, paidAmount) {
     let planResult = await client.query(
-        'SELECT * FROM pricing_plans WHERE id = $1 AND is_active = TRUE LIMIT 1',
+        "SELECT * FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND plan_type = 'HOTSPOT' LIMIT 1",
         [transactionRow.plan_id]
     );
 
     if (planResult.rowCount === 0) {
         planResult = await client.query(
-            'SELECT * FROM pricing_plans WHERE price_kes = $1 AND is_active = TRUE LIMIT 1',
+            "SELECT * FROM pricing_plans WHERE price_kes = $1 AND is_active = TRUE AND plan_type = 'HOTSPOT' LIMIT 1",
             [paidAmount]
         );
     }

@@ -10,7 +10,7 @@ same append-only principle in the `platform` schema.
 | Area | Records | Rules |
 |---|---|---|
 | Customer | `address_line1`, `address_line2`, `city`, `county`, `postal_code`, `status`, `join_date` | Operational contact/profile data. Editable with an audit reason; deleting a customer with history is not allowed. |
-| Plan | `validity_days`, `bandwidth_limit_kbps` | Configuration only. Changing them never rewrites an issued invoice or a purchased voucher. |
+| Plan | `plan_type`, `billing_cycle_days`, `validity_days`, `bandwidth_limit_kbps` | `plan_type` is `HOTSPOT` or `PPPOE` and cannot be changed after creation. Hotspot packages use `session_duration_mins` and optional `data_cap_bytes`; PPPoE plans use `billing_cycle_days` and no voucher duration or data cap. `/api/packages` only lists `HOTSPOT` plans. `validity_days` and `bandwidth_limit_kbps` are configuration only. Changing a plan never rewrites an issued invoice or a purchased voucher. |
 | Service | `connection_type`, `ip_address`, `expire_date` | Connection details only. They do not issue invoices, apply quotas or change balances. `connection_type` is derived from `access_type`. |
 | Receipt | `payment_method`, `received_by` | Permanent receipt metadata. Receipts are immutable; a wrong value is corrected by reversal plus a new receipt. |
 | Invoice items | `billing_invoice_items` | Additive. Older single-description invoices stay valid. New invoices may carry up to three immutable lines whose totals equal `subtotal_minor`. |

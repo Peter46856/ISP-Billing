@@ -48,7 +48,7 @@ async function downloadSetupScript(req, res) {
     try {
         const router = await query('SELECT id, name, host, port, api_username FROM network_access_servers WHERE id = $1', [req.params.id]);
         if (!router.rowCount) return res.status(404).json({ error: 'Router not found.' });
-        const plans = await query(`SELECT plan_name, speed_limit_up_down FROM pricing_plans
+        const plans = await query(`SELECT plan_name, speed_limit_up_down, plan_type FROM pricing_plans
             WHERE is_active = TRUE ORDER BY plan_name LIMIT 200`);
         // Restricted profiles in use by enabled policies, so the generated
         // script matches the values the worker will actually enforce.

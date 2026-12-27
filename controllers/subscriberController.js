@@ -136,8 +136,11 @@ async function createSubscriber(req, res) {
                 : { external_reference: external_reference.trim() });
             if (!onboarding) return { subscriber };
 
-            const plan = await client.query('SELECT id, plan_name, speed_limit_up_down, price_kes FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [onboarding.planId]);
-            if (!plan.rowCount) throw problem('An active plan is required.', 409);
+            const plan = await client.query('SELECT id, plan_name, speed_limit_up_down, price_kes, billing_cycle_days FROM pricing_plans WHERE id = $1 AND plan_type = $2 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [onboarding.planId, onboarding.accessType]);
+            if (!plan.rowCount) throw problem('An active plan matching the access type is required.', 409);
+            if (onboarding.billing && (body.cycle_days === undefined || body.cycle_days === '') && plan.rows[0].billing_cycle_days) {
+                onboarding.billing.cycleDays = plan.rows[0].billing_cycle_days;
+            }
             const serviceResult = await client.query(`INSERT INTO subscriber_services (subscriber_id, service_reference, access_type, plan_id)
                 VALUES ($1, $2, $3, $4) RETURNING id, billing_account, subscriber_id, service_reference, access_type, plan_id, status, created_at`,
             [subscriber.id, onboarding.serviceReference, onboarding.accessType, onboarding.planId]);
@@ -286,8 +289,8 @@ async function createService(req, res) {
             const subscriber = await client.query('SELECT id, archived_at FROM subscribers WHERE id = $1 FOR SHARE', [req.params.id]);
             if (!subscriber.rowCount) throw problem('Subscriber not found.', 404);
             if (subscriber.rows[0].archived_at) throw problem('Restore the subscriber before adding a service.', 409);
-            const plan = await client.query('SELECT id FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [plan_id]);
-            if (!plan.rowCount) throw problem('An active plan is required.', 409);
+            const plan = await client.query('SELECT id FROM pricing_plans WHERE id = $1 AND plan_type = $2 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [plan_id, access_type]);
+            if (!plan.rowCount) throw problem('An active plan matching the access type is required.', 409);
             const result = await client.query(`INSERT INTO subscriber_services
                     (subscriber_id, service_reference, access_type, plan_id, ip_address, expire_date)
                 VALUES ($1, $2, $3, $4, $5, $6)
@@ -471,12 +474,12 @@ async function updateService(req, res) {
     } catch (err) { return error(res, err); }
     try {
         const service = await withTransaction(async client => {
-            const current = await client.query('SELECT id, service_reference, plan_id, archived_at FROM subscriber_services WHERE id = $1 FOR UPDATE', [req.params.id]);
+            const current = await client.query('SELECT id, service_reference, access_type, plan_id, archived_at FROM subscriber_services WHERE id = $1 FOR UPDATE', [req.params.id]);
             if (!current.rowCount) throw problem('Service not found.', 404);
             if (current.rows[0].archived_at) throw problem('Restore this service before editing it.', 409);
             if (updates.plan_id !== undefined && updates.plan_id !== current.rows[0].plan_id) {
-                const plan = await client.query('SELECT id, speed_limit_up_down FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [updates.plan_id]);
-                if (!plan.rowCount) throw problem('Choose an active plan.', 409);
+                const plan = await client.query('SELECT id, speed_limit_up_down FROM pricing_plans WHERE id = $1 AND plan_type = $2 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [updates.plan_id, current.rows[0].access_type]);
+                if (!plan.rowCount) throw problem('Choose an active plan matching the service access type.', 409);
                 await client.query('UPDATE service_network_configs SET expected_rate = $1 WHERE service_id = $2', [plan.rows[0].speed_limit_up_down, req.params.id]);
             }
             const fields = Object.keys(updates);

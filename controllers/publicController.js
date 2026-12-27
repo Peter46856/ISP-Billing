@@ -27,7 +27,7 @@ async function listPackages(req, res) {
         const result = await query(
             `SELECT id, plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes
              FROM pricing_plans
-             WHERE is_active = TRUE
+             WHERE is_active = TRUE AND plan_type = 'HOTSPOT'
              ORDER BY price_kes ASC`
         );
 
@@ -61,7 +61,7 @@ async function initiatePayment(req, res) {
         }
 
         const planResult = await query(
-            `SELECT id, plan_name, price_kes FROM pricing_plans WHERE id = $1 AND is_active = TRUE LIMIT 1`,
+            `SELECT id, plan_name, price_kes FROM pricing_plans WHERE id = $1 AND is_active = TRUE AND plan_type = 'HOTSPOT' LIMIT 1`,
             [planId]
         );
 

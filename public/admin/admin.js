@@ -228,7 +228,7 @@
         refresh ? async () => { await refresh(); return 'Subscriber updated.'; } : undefined);
     }
     function editService(customer, service, plans, refresh) {
-        const available = plans.filter(p => p.is_active || p.id === service.plan_id);
+        const available = plans.filter(p => (planTypeOf(p) === service.access_type) && (p.is_active || p.id === service.plan_id));
         modal('Edit service', 'Changing the plan updates the expected PPPoE rate for future provisioning. Issued invoices keep the amounts captured when they were issued. The service reference can be corrected without changing its permanent PayBill account.', [
             field('service_reference', 'Service reference', 'text', { value: service.service_reference || '', maxLength: 100 }),
             field('plan_id', 'Service plan', 'select', { value: String(service.plan_id), options: available.map(p => [p.id, p.plan_name + (p.is_active ? '' : ' (inactive)')]) }),
@@ -240,13 +240,15 @@
             return 'Service updated.';
         });
     }
-    async function createSubscriber() {
+    async function createSubscriber(accessType = 'PPPOE') {
         try {
             const [planData, routerData] = await Promise.all([api('/plans'), api('/routers')]);
-            const active = planData.plans.filter(p => p.is_active);
-            if (!active.length) return notice('Create an active service plan first.', true);
+            const active = planData.plans.filter(p => p.is_active && planTypeOf(p) === accessType);
+            if (!active.length) return notice('Create an active ' + (accessType === 'PPPOE' ? 'PPPoE plan' : 'Hotspot package') + ' first.', true);
             const routers = routerData.routers;
-            modal('Add subscriber', 'Creates the customer, their service plan, permanent PayBill account, PPPoE login and first invoice in one step. The PayBill account is also the PPPoE username. Router changes are queued separately and are not applied by this form. Automatic renewal requires the restricted renewal profile on the router. Choose whether an unpaid service is restricted to the renewal portal or fully disconnected.', [
+            modal(accessType === 'PPPOE' ? 'Onboard PPPoE subscriber' : 'Add Hotspot subscriber', accessType === 'PPPOE'
+                ? 'Creates the customer, their PPPoE plan, permanent PayBill account (also the PPPoE username), first invoice and optional router activation in one step. Router changes are queued separately. Automatic renewal requires the restricted renewal profile on the router.'
+                : 'Creates the customer and a Hotspot service on a voucher package. Voucher credentials are issued through the subscriber portal after payment.', [
                 field('external_reference', 'Customer reference', 'text', { maxLength: 100 }),
                 field('display_name', 'Full name', 'text', { maxLength: 200 }),
                 field('phone', 'Kenyan phone number', 'tel'),
@@ -258,8 +260,8 @@
                 field('postal_code', 'Postal code', 'text', { required: false, maxLength: 20 }),
                 field('status', 'Customer status', 'select', { value: 'ACTIVE', options: [['ACTIVE', 'Active'], ['INACTIVE', 'Inactive'], ['EXPIRED', 'Expired']] }),
                 field('join_date', 'Join date', 'date', { required: false, value: new Date().toISOString().slice(0, 10) }),
-                field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name + ' — KES ' + p.price_kes]) }),
-                field('access_type', 'Access type', 'select', { value: 'PPPOE', options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }),
+                field('plan_id', accessType === 'PPPOE' ? 'PPPoE plan' : 'Hotspot package', 'select', { options: active.map(p => [p.id, p.plan_name + ' — KES ' + p.price_kes + ' · ' + formatPlanDuration(p)]) }),
+                field('access_type', 'Access type', 'select', { value: accessType, options: [[accessType, accessType === 'PPPOE' ? 'PPPoE' : 'Hotspot']] }),
                 field('service_reference', 'Service reference (optional)', 'text', { required: false, maxLength: 100, placeholder: 'Generated when blank' }),
                 field('nas_id', 'Router (optional)', 'select', { required: false, options: [['', 'Configure router later'], ...routers.map(r => [r.id, r.name])], when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('password', 'PPPoE password (required when a router is selected)', 'password', { required: false, maxLength: 128, autocomplete: 'new-password', when: { field: 'access_type', equals: 'PPPOE' } }),
@@ -268,7 +270,7 @@
                 field('billing_enabled', 'Automatic renewal', 'select', { value: 'false', options: [['false', 'Invoice only — enable after router review'], ['true', 'Enabled — restrict when unpaid, reconnect when paid']], when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('depletion_action', 'When unpaid', 'select', { value: 'RESTRICT', options: [['RESTRICT', 'Restrict to the renewal portal (recommended)'], ['DISCONNECT', 'Fully disconnect the PPPoE login']], when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('connect_now', 'Connect on create', 'select', { value: 'false', options: [['false', 'Leave disconnected until a worker runs'], ['true', 'Queue activation now (requires a router and password)']], when: { field: 'access_type', equals: 'PPPOE' } }),
-                field('cycle_days', 'Billing period in days', 'number', { value: 30, min: 1, max: 366, step: 1, when: { field: 'access_type', equals: 'PPPOE' } }),
+                field('cycle_days', 'Billing period in days', 'number', { value: active[0]?.billing_cycle_days || 30, min: 1, max: 366, step: 1, when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('tax_bps', 'Approved tax rate in basis points', 'number', { value: 0, min: 0, max: 10000, step: 1, when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('restricted_profile', 'Restricted renewal PPP profile', 'text', { value: 'billing-renewal', maxLength: 100, when: { field: 'access_type', equals: 'PPPOE' } }),
                 field('restricted_rate', 'Restricted upload / download rate', 'text', { value: '128k/128k', pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?', when: { field: 'access_type', equals: 'PPPOE' } }),
@@ -310,27 +312,122 @@
             });
         } catch (err) { notice(err.message, true); }
     }
-    function createPlan() { modal('Add service plan', 'The plan becomes available for new purchases immediately.', [field('plan_name', 'Plan name'), field('price_kes', 'Price in KES', 'number', { min: 0, step: '0.01' }), field('speed_limit_up_down', 'Upload / download rate', 'text', { placeholder: '5M/10M', pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?' }), field('session_duration_mins', 'Duration in minutes', 'number', { min: 1, step: 1 }),field('data_cap_bytes','Hotspot data cap in bytes (blank = unlimited)','text',{required:false,pattern:'[0-9]{1,18}',placeholder:'1000000000 = 1 GB'}),field('validity_days','Plan validity in days (blank = not set)','number',{required:false,min:1,step:1}),field('bandwidth_limit_kbps','Bandwidth limit in kbps (blank = not set)','number',{required:false,min:1,step:1})], d => api('/plans', 'POST', { ...d, data_cap_bytes:d.data_cap_bytes||null, validity_days:d.validity_days||null, bandwidth_limit_kbps:d.bandwidth_limit_kbps||null, price_kes: Number(d.price_kes), session_duration_mins: Number(d.session_duration_mins), is_active: true })); }
+    const planTypeOf = plan => plan.plan_type || 'HOTSPOT';
+    const durationUnits = [['minutes', 'Minutes'], ['hours', 'Hours']];
+    const cycleUnits = [['days', 'Days'], ['months', 'Months (30 days)']];
+    const formatPlanDuration = plan => {
+        if (planTypeOf(plan) === 'PPPOE') return plan.billing_cycle_days ? plan.billing_cycle_days + ' days' : '—';
+        const mins = Number(plan.session_duration_mins);
+        if (!mins) return '—';
+        if (mins < 60) return mins + ' min';
+        if (mins < 1440 && mins % 60 === 0) return (mins / 60) + (mins === 60 ? ' hour' : ' hours');
+        const days = Math.round(mins / 1440);
+        return days + (days === 1 ? ' day' : ' days');
+    };
+    const formatDataCap = bytes => {
+        if (bytes === null || bytes === undefined || bytes === '') return 'Unlimited';
+        const mb = Number(bytes) / (1024 * 1024);
+        return mb >= 1024 ? (mb / 1024).toFixed(mb % 1024 ? 1 : 0) + ' GB' : mb.toFixed(mb % 1 ? 1 : 0) + ' MB';
+    };
+    function createPlan(planType = 'HOTSPOT') {
+        const hotspot = planType === 'HOTSPOT';
+        const fields = [
+            field('plan_name', 'Plan name', 'text', { maxLength: 100 }),
+            field('price_kes', 'Price in KES', 'number', { min: 0, step: '0.01' }),
+            field('speed_limit_up_down', 'Upload / download rate', 'text', { placeholder: '5M/10M', pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?' }),
+        ];
+        if (hotspot) {
+            fields.push(
+                field('duration_value', 'Voucher duration', 'number', { value: 30, min: 1, step: 1 }),
+                field('duration_unit', 'Duration unit', 'select', { value: 'minutes', options: durationUnits }),
+                field('data_cap_mb', 'Data cap in MB (blank = unlimited)', 'number', { required: false, min: 0, step: '0.01', placeholder: '50 MB, or 1024 = 1 GB' })
+            );
+        } else {
+            fields.push(
+                field('cycle_value', 'Billing period', 'number', { value: 30, min: 1, step: 1 }),
+                field('cycle_unit', 'Period unit', 'select', { value: 'days', options: cycleUnits })
+            );
+        }
+        fields.push(
+            field('validity_days', 'Plan validity in days (blank = not set)', 'number', { required: false, min: 1, step: 1 }),
+            field('bandwidth_limit_kbps', 'Bandwidth limit in kbps (blank = not set)', 'number', { required: false, min: 1, step: 1 })
+        );
+        modal(hotspot ? 'Add Hotspot voucher package' : 'Add PPPoE subscription plan',
+            hotspot ? 'Prepaid voucher package shown only on the subscriber portal. Duration is in minutes or hours (for example 30 minutes or 24 hours) and a data cap is optional. Creates an /ip hotspot user profile on the router.' : 'Recurring PPPoE subscription plan shown only for PPPoE onboarding. Duration is a billing period in days or months; it has no voucher time limit or data cap. Creates a /ppp profile on the router.',
+            fields, d => {
+                const body = {
+                    plan_name: d.plan_name, price_kes: Number(d.price_kes),
+                    speed_limit_up_down: d.speed_limit_up_down, plan_type: planType,
+                    validity_days: d.validity_days || null,
+                    bandwidth_limit_kbps: d.bandwidth_limit_kbps || null,
+                    is_active: true,
+                };
+                if (hotspot) {
+                    const value = Number(d.duration_value);
+                    const mins = d.duration_unit === 'hours' ? value * 60 : value;
+                    if (!Number.isInteger(mins) || mins < 1 || mins > 43200) throw new Error('Enter a Hotspot duration between 1 minute and 30 days (43200 minutes).');
+                    body.session_duration_mins = mins;
+                    body.data_cap_bytes = d.data_cap_mb === '' || d.data_cap_mb === undefined ? null : Math.round(Number(d.data_cap_mb) * 1024 * 1024);
+                } else {
+                    const value = Number(d.cycle_value);
+                    const days = d.cycle_unit === 'months' ? value * 30 : value;
+                    if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error('Enter a PPPoE billing period between 1 day and 366 days (12 months).');
+                    body.billing_cycle_days = days;
+                }
+                return api('/plans', 'POST', body);
+            }, 'Create ' + (hotspot ? 'Hotspot package' : 'PPPoE plan'));
+    }
     function editPlan(row) {
-        modal('Edit service plan', 'Pricing and bandwidth changes affect future purchases, invoices and provisioning only. Issued invoices keep their captured amounts, and existing vouchers keep their purchased terms.', [
+        const hotspot = planTypeOf(row) === 'HOTSPOT';
+        const mins = Number(row.session_duration_mins || 0);
+        const wholeHours = mins > 0 && mins % 60 === 0 ? mins / 60 : null;
+        const cycleDays = Number(row.billing_cycle_days || 30);
+        const wholeMonths = cycleDays > 30 && cycleDays % 30 === 0 && cycleDays / 30 <= 12 ? cycleDays / 30 : null;
+        const fields = [
             field('plan_name', 'Plan name', 'text', { value: row.plan_name, maxLength: 100 }),
             field('price_kes', 'Price in KES', 'number', { value: row.price_kes, min: 0, step: '0.01' }),
             field('speed_limit_up_down', 'Upload / download rate', 'text', { value: row.speed_limit_up_down, pattern: '[0-9]+[kKmMgG]?/[0-9]+[kKmMgG]?' }),
-            field('session_duration_mins', 'Duration in minutes', 'number', { value: row.session_duration_mins, min: 1, step: 1 }),
-            field('data_cap_bytes', 'Hotspot data cap in bytes (blank = unlimited)', 'text', { required: false, value: row.data_cap_bytes ?? '', pattern: '[0-9]{1,18}' }),
+        ];
+        if (hotspot) {
+            fields.push(
+                field('duration_value', 'Voucher duration', 'number', { value: wholeHours && wholeHours <= 720 ? wholeHours : mins, min: 1, step: 1 }),
+                field('duration_unit', 'Duration unit', 'select', { value: wholeHours && wholeHours <= 720 ? 'hours' : 'minutes', options: durationUnits }),
+                field('data_cap_mb', 'Data cap in MB (blank = unlimited)', 'number', { required: false, value: row.data_cap_bytes == null ? '' : Math.round(Number(row.data_cap_bytes) / (1024 * 1024) * 100) / 100, min: 0, step: '0.01' })
+            );
+        } else {
+            fields.push(
+                field('cycle_value', 'Billing period', 'number', { value: wholeMonths || cycleDays, min: 1, step: 1 }),
+                field('cycle_unit', 'Period unit', 'select', { value: wholeMonths ? 'months' : 'days', options: cycleUnits })
+            );
+        }
+        fields.push(
             field('validity_days', 'Plan validity in days (blank = not set)', 'number', { required: false, value: row.validity_days ?? '', min: 1, step: 1 }),
             field('bandwidth_limit_kbps', 'Bandwidth limit in kbps (blank = not set)', 'number', { required: false, value: row.bandwidth_limit_kbps ?? '', min: 1, step: 1 }),
             field('is_active', 'Available for new purchases', 'select', { value: String(Boolean(row.is_active)), options: [['true', 'Active'], ['false', 'Inactive']] }),
-            reason(),
-        ], d => api('/plans/' + row.id, 'PATCH', {
-            ...d,
-            price_kes: Number(d.price_kes),
-            session_duration_mins: Number(d.session_duration_mins),
-            data_cap_bytes: d.data_cap_bytes === '' ? null : Number(d.data_cap_bytes),
-            validity_days: d.validity_days === '' ? null : Number(d.validity_days),
-            bandwidth_limit_kbps: d.bandwidth_limit_kbps === '' ? null : Number(d.bandwidth_limit_kbps),
-            is_active: d.is_active === 'true',
-        }), 'Save plan');
+            reason()
+        );
+        modal(hotspot ? 'Edit Hotspot voucher package' : 'Edit PPPoE subscription plan', 'Pricing and bandwidth changes affect future purchases, invoices and provisioning only. Issued invoices keep their captured amounts, and existing vouchers keep their purchased terms.', fields, d => {
+            const body = {
+                plan_name: d.plan_name, price_kes: Number(d.price_kes),
+                speed_limit_up_down: d.speed_limit_up_down,
+                validity_days: d.validity_days === '' ? null : Number(d.validity_days),
+                bandwidth_limit_kbps: d.bandwidth_limit_kbps === '' ? null : Number(d.bandwidth_limit_kbps),
+                is_active: d.is_active === 'true', reason: d.reason,
+            };
+            if (hotspot) {
+                const value = Number(d.duration_value);
+                const mins = d.duration_unit === 'hours' ? value * 60 : value;
+                if (!Number.isInteger(mins) || mins < 1 || mins > 43200) throw new Error('Enter a Hotspot duration between 1 minute and 30 days (43200 minutes).');
+                body.session_duration_mins = mins;
+                body.data_cap_bytes = d.data_cap_mb === '' ? null : Math.round(Number(d.data_cap_mb) * 1024 * 1024);
+            } else {
+                const value = Number(d.cycle_value);
+                const days = d.cycle_unit === 'months' ? value * 30 : value;
+                if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error('Enter a PPPoE billing period between 1 day and 366 days (12 months).');
+                body.billing_cycle_days = days;
+            }
+            return api('/plans/' + row.id, 'PATCH', body);
+        }, 'Save plan');
     }
     function packageForm(row) { modal(row ? 'Edit software package' : 'Create software package', 'Amounts are in minor units: 10000 means KES 100.00. An ISP is charged the base fee plus the active Hotspot and PPPoE client counts captured when its invoice is issued.', [field('name','Package name','text',{value:row?.name||'',maxLength:100}),field('monthly_base_minor','Monthly base fee','number',{value:row?.monthly_base_minor||0,min:0,step:1}),field('hotspot_client_minor','Per active Hotspot client','number',{value:row?.hotspot_client_minor||0,min:0,step:1}),field('pppoe_client_minor','Per active PPPoE client','number',{value:row?.pppoe_client_minor||0,min:0,step:1}),field('grace_days','Grace days','number',{value:row?.grace_days??7,min:0,max:90,step:1}),field('is_active','Available for assignment','select',{options:[['true','Active'],['false','Inactive']]})],d=>api('/subscription-packages'+(row?'/'+row.id:''),row?'PATCH':'POST',{...d,monthly_base_minor:Number(d.monthly_base_minor),hotspot_client_minor:Number(d.hotspot_client_minor),pppoe_client_minor:Number(d.pppoe_client_minor),grace_days:Number(d.grace_days),is_active:d.is_active==='true'})); }
     async function mapCpe(tenant) { try { const data=await api('/tenants/'+tenant.id+'/cpe-services'); if(!data.services.length)return notice('This ISP has no active PPPoE services to map to a CPE.',true); modal('Map CPE for '+tenant.name,'The platform verifies the device in GenieACS before creating the CPE inventory record and its TR-069/ACS binding. A CPE can belong to only one active ISP service.',[field('service_id','PPPoE service','select',{options:data.services.map(s=>[s.id,[s.service_reference,s.billing_account,s.display_name].filter(Boolean).join(' — ')])}),field('acs_device_id','GenieACS device ID','text',{maxLength:512,placeholder:'e.g. OUI-ProductClass-Serial'}),field('label','CPE label','text',{maxLength:200,placeholder:'Customer router'}),reason()],d=>api('/cpe','POST',{...d,tenant_id:tenant.id})); } catch(err) { notice(err.message,true); } }
@@ -431,15 +528,15 @@
             if (!token || token !== session || selectedEpoch !== epoch) return;
             const customer = data.subscriber;
             const header = el('div', undefined, 'actions');
-            const addService = () => {
-                const active = plans.plans.filter(p => p.is_active);
-                if (!active.length) return notice('Create an active service plan first.', true);
-                modal('Add service', 'New services begin as drafts. Network activation is a separate operation. The IP address and expiry date are connection details only; they do not change billing or issue an invoice.', [field('service_reference', 'Service reference'), field('access_type', 'Access type', 'select', { options: [['PPPOE', 'PPPoE'], ['HOTSPOT', 'Hotspot']] }), field('plan_id', 'Service plan', 'select', { options: active.map(p => [p.id, p.plan_name]) }), field('ip_address', 'Assigned IP address (optional)', 'text', { required: false, maxLength: 45 }), field('expire_date', 'Connection expiry date (optional)', 'date', { required: false })], d => api('/subscribers/' + row.id + '/services', 'POST', { ...d, plan_id: Number(d.plan_id) }));
+            const addService = accessType => {
+                const active = plans.plans.filter(p => p.is_active && planTypeOf(p) === accessType);
+                if (!active.length) return notice('Create an active ' + (accessType === 'PPPOE' ? 'PPPoE plan' : 'Hotspot package') + ' first.', true);
+                modal('Add ' + (accessType === 'PPPOE' ? 'PPPoE' : 'Hotspot') + ' service', 'New services begin as drafts. Network activation is a separate operation. The IP address and expiry date are connection details only; they do not change billing or issue an invoice.', [field('service_reference', 'Service reference'), field('access_type', 'Access type', 'select', { value: accessType, options: [[accessType, accessType === 'PPPOE' ? 'PPPoE' : 'Hotspot']] }), field('plan_id', accessType === 'PPPOE' ? 'PPPoE plan' : 'Hotspot package', 'select', { options: active.map(p => [p.id, p.plan_name + ' — KES ' + p.price_kes + ' · ' + formatPlanDuration(p)]) }), field('ip_address', 'Assigned IP address (optional)', 'text', { required: false, maxLength: 45 }), field('expire_date', 'Connection expiry date (optional)', 'date', { required: false })], d => api('/subscribers/' + row.id + '/services', 'POST', { ...d, plan_id: Number(d.plan_id) }));
             };
             if (customer.archived_at) {
                 header.append(button('Restore subscriber', () => restoreRecord('Restore subscriber', 'Restoring returns the customer to normal lists. Their services stay archived until restored individually.', '/subscribers/' + customer.id + '/restore', () => subscriberDetail(customer), 'Subscriber restored.'), true));
             } else {
-                header.append(button('Add service', addService), button('Edit contact', () => editSubscriber(customer, () => subscriberDetail(customer)), true), button('Archive / remove', () => archiveRecord('Archive or remove subscriber', 'A subscriber is physically deleted only when they have no services, receipts or message history. Otherwise the record is archived and hidden from normal lists. Archive every service first. Type the customer reference or full name exactly to confirm.', '/subscribers/' + customer.id, customer.external_reference, result => result.deleted ? 'Subscriber deleted.' : 'Subscriber archived and hidden from normal lists.', load), true));
+                header.append(button('Add PPPoE service', () => addService('PPPOE')), button('Add Hotspot service', () => addService('HOTSPOT'), true), button('Edit contact', () => editSubscriber(customer, () => subscriberDetail(customer)), true), button('Archive / remove', () => archiveRecord('Archive or remove subscriber', 'A subscriber is physically deleted only when they have no services, receipts or message history. Otherwise the record is archived and hidden from normal lists. Archive every service first. Type the customer reference or full name exactly to confirm.', '/subscribers/' + customer.id, customer.external_reference, result => result.deleted ? 'Subscriber deleted.' : 'Subscriber archived and hidden from normal lists.', load), true));
             }
             const address = [customer.address_line1, customer.address_line2, customer.city, customer.county, customer.postal_code].filter(Boolean).join(', ');
             const container = panel(customer.display_name, 'Customer reference: ' + customer.external_reference + ' · Status: ' + (customer.status || 'ACTIVE') + ' · Joined: ' + date(customer.join_date) + (customer.archived_at ? ' · Archived' : '') + (address ? ' · ' + address : ''), header);
@@ -786,15 +883,15 @@
                 const data = await api('/subscribers?limit=50&offset=' + offset + (showArchived.subscribers ? '&include_archived=true' : ''));
                 const mayWrite = sessionRole !== 'ISP_STAFF' || sessionPermissions.includes('subscribers.write');
                 const actions = el('div', undefined, 'actions');
-                if (mayWrite) actions.append(button('Add subscriber', createSubscriber));
+                if (mayWrite) actions.append(button('Onboard PPPoE subscriber', () => createSubscriber('PPPOE')), button('Add Hotspot subscriber', () => createSubscriber('HOTSPOT'), true));
                 actions.append(archivedToggle('subscribers', load));
                 content = panel('Customer directory', 'Select a subscriber to see their service records. Archived customers retain their financial and message history.', actions);
                 content.append(table([['Reference', r => r.external_reference], ['Name', r => r.display_name], ['Phone', r => r.phone], ['Email', r => r.email || '-'], ['Status', r => r.archived_at ? badge('ARCHIVED') : badge('ACTIVE')], ['Actions', r => { const a = el('div', undefined, 'actions'); a.append(button('Open', () => subscriberDetail(r), true)); if (mayWrite) { if (r.archived_at) a.append(button('Restore', () => restoreRecord('Restore subscriber', 'Restoring returns the customer to normal lists. Their services stay archived until restored individually.', '/subscribers/' + r.id + '/restore', load, 'Subscriber restored.'), true)); else { a.append(button('Edit', () => editSubscriber(r), true), button('Archive / remove', () => archiveRecord('Archive or remove subscriber', 'A subscriber is physically deleted only when they have no services, receipts or message history. Otherwise the record is archived. Archive every service first. Type the customer reference or full name exactly to confirm.', '/subscribers/' + r.id, r.external_reference, result => result.deleted ? 'Subscriber deleted.' : 'Subscriber archived and hidden from normal lists.', load), true)); } } return a; }]], data.subscribers, 'No subscribers yet. Add your first customer.'), pager(data.subscribers.length));
             } else if (view === 'plans') {
                 const data = await api('/plans' + (showArchived.plans ? '?include_archived=true' : ''));
-                const actions = el('div', undefined, 'actions'); actions.append(button('Add plan', createPlan), archivedToggle('plans', load));
-                content = panel('Service catalogue', 'Plans define purchase price, bandwidth and access duration. A plan used by a service or voucher is archived instead of deleted.', actions);
-                content.append(table([['Name', r => r.plan_name], ['Price (KES)', r => r.price_kes], ['Rate', r => r.speed_limit_up_down], ['Minutes', r => r.session_duration_mins], ['Hotspot byte cap', r=>r.data_cap_bytes||'Unlimited'], ['Validity', r=>r.validity_days?r.validity_days+' days':'Not set'], ['Bandwidth', r=>r.bandwidth_limit_kbps?r.bandwidth_limit_kbps+' kbps':'Not set'], ['Status', r => { const wrap = el('div', undefined, 'actions'); wrap.append(badge(r.is_active ? 'ACTIVE' : 'INACTIVE')); if (r.archived_at) wrap.append(badge('ARCHIVED')); return wrap; }], ['Actions', r => { const a = el('div', undefined, 'actions'); if (r.archived_at) a.append(button('Restore', () => restoreRecord('Restore plan', 'Restoring makes the plan active and available for new purchases again.', '/plans/' + r.id + '/restore', load, 'Plan restored.'), true)); else { a.append(button('Edit', () => editPlan(r), true), button('Archive / remove', () => archiveRecord('Archive or remove plan', 'A plan with services or voucher transactions is archived and made inactive. An unused plan is deleted. Issued invoices and purchased vouchers keep their terms. Type the plan name exactly to confirm.', '/plans/' + r.id, r.plan_name, result => result.deleted ? 'Plan deleted.' : 'Plan archived and made inactive.', load), true)); } return a; }]], data.plans, 'No service plans yet. Add a plan to enable purchases.'));
+                const actions = el('div', undefined, 'actions'); actions.append(button('Add Hotspot package', () => createPlan('HOTSPOT')), button('Add PPPoE plan', () => createPlan('PPPOE'), true), archivedToggle('plans', load));
+                content = panel('Service catalogue', 'Hotspot packages are prepaid vouchers priced per minutes or hours with an optional data cap; PPPoE plans are recurring subscriptions priced per days or months. A plan used by a service or voucher is archived instead of deleted.', actions);
+                content.append(table([['Type', r => badge(planTypeOf(r) === 'PPPOE' ? 'PPPOE' : 'HOTSPOT')], ['Name', r => r.plan_name], ['Price (KES)', r => r.price_kes], ['Rate', r => r.speed_limit_up_down], ['Duration', r => formatPlanDuration(r)], ['Data cap', r => planTypeOf(r) === 'PPPOE' ? '—' : formatDataCap(r.data_cap_bytes)], ['Validity', r=>r.validity_days?r.validity_days+' days':'Not set'], ['Bandwidth', r=>r.bandwidth_limit_kbps?r.bandwidth_limit_kbps+' kbps':'Not set'], ['Status', r => { const wrap = el('div', undefined, 'actions'); wrap.append(badge(r.is_active ? 'ACTIVE' : 'INACTIVE')); if (r.archived_at) wrap.append(badge('ARCHIVED')); return wrap; }], ['Actions', r => { const a = el('div', undefined, 'actions'); if (r.archived_at) a.append(button('Restore', () => restoreRecord('Restore plan', 'Restoring makes the plan active and available for new purchases again.', '/plans/' + r.id + '/restore', load, 'Plan restored.'), true)); else { a.append(button('Edit', () => editPlan(r), true), button('Archive / remove', () => archiveRecord('Archive or remove plan', 'A plan with services or voucher transactions is archived and made inactive. An unused plan is deleted. Issued invoices and purchased vouchers keep their terms. Type the plan name exactly to confirm.', '/plans/' + r.id, r.plan_name, result => result.deleted ? 'Plan deleted.' : 'Plan archived and made inactive.', load), true)); } return a; }]], data.plans, 'No service plans yet. Add a Hotspot package or a PPPoE plan.'));
             } else if (view === 'subscription') {
                 const data=await api('/platform-subscription'); content=panel('Your software subscription','This is the invoice your ISP owes for use of the billing platform. It is separate from subscriber invoices. A late subscription makes this administrator workspace read-only; it never disconnects your subscribers.');
                 content.append(el('p','Access: '+data.access_state+(data.subscription?.package_name?' · Package: '+data.subscription.package_name:' · No package assigned yet.')+' · Amount due: '+money(data.amount_due_minor)));

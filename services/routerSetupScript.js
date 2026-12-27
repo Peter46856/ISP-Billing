@@ -42,6 +42,10 @@ function renderSetupScript({ router, plans = [], restrictedProfiles = [], public
     const commonName = /^[a-zA-Z0-9.-]+$/.test(router?.host || '') ? router.host : 'billing-router.local';
 
     const activePlans = plans.filter(plan => RATE.test(String(plan.speed_limit_up_down || '')));
+    // Plans with an explicit type generate only their own profile type.
+    // Legacy plans without plan_type (default HOTSPOT) keep both profiles.
+    const pppPlans = activePlans.filter(plan => !plan.plan_type || plan.plan_type === 'PPPOE');
+    const hotspotPlans = activePlans.filter(plan => !plan.plan_type || plan.plan_type === 'HOTSPOT');
     const skipped = plans.filter(plan => !RATE.test(String(plan.speed_limit_up_down || '')));
 
     const restricted = new Map();
@@ -132,7 +136,7 @@ function renderSetupScript({ router, plans = [], restrictedProfiles = [], public
     if (!activePlans.length) {
         add('# No active plan has a valid upload/download rate. Create a plan first.');
     }
-    for (const plan of activePlans) {
+    for (const plan of pppPlans) {
         const name = quote(plan.plan_name);
         add(`:if ([/ppp profile find name=${name}] = "") do={`,
             `    /ppp profile add name=${name} rate-limit=${quote(plan.speed_limit_up_down)} only-one=yes comment=${quote('Billing plan: ' + comment(plan.plan_name))}`,
@@ -177,7 +181,7 @@ function renderSetupScript({ router, plans = [], restrictedProfiles = [], public
         '# --- Hotspot user profiles, one per active plan -----------------------------',
         ''
     );
-    for (const plan of activePlans) {
+    for (const plan of hotspotPlans) {
         const name = quote(plan.plan_name);
         add(`:if ([/ip hotspot user profile find name=${name}] = "") do={`,
             `    /ip hotspot user profile add name=${name} rate-limit=${quote(plan.speed_limit_up_down)} shared-users=1 comment=${quote('Billing plan: ' + comment(plan.plan_name))}`,

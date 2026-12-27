@@ -137,30 +137,63 @@ async function listAllPlans(req, res) {
     }
 }
 
+const PLAN_TYPES = ['HOTSPOT', 'PPPOE'];
+const isBlank = value => value === undefined || value === null || value === '';
+const positiveInt = (value, max = 2147483647) => Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= max ? Number(value) : null;
+
 /**
  * POST /api/admin/plans
+ * HOTSPOT plans define a voucher duration (session_duration_mins) and optional
+ * data cap; PPPOE plans define a recurring billing_cycle_days and no voucher
+ * duration or data cap.
  */
 async function createPlan(req, res) {
     try {
-        const { plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes, validity_days, bandwidth_limit_kbps, is_active } = req.body || {};
+        const body = req.body || {};
+        const { plan_name, price_kes, speed_limit_up_down, is_active } = body;
+        const plan_type = body.plan_type === undefined ? 'HOTSPOT' : body.plan_type;
 
-        if (!plan_name || price_kes === undefined || !speed_limit_up_down || !session_duration_mins) {
-            return res.status(400).json({ error: 'plan_name, price_kes, speed_limit_up_down, and session_duration_mins are required.' });
+        if (!PLAN_TYPES.includes(plan_type)) {
+            return res.status(400).json({ error: 'plan_type must be HOTSPOT or PPPOE.' });
         }
-        if (validity_days !== undefined && validity_days !== null && validity_days !== '' && (!Number.isSafeInteger(Number(validity_days)) || Number(validity_days) < 1)) {
-            return res.status(400).json({ error: 'validity_days must be a positive whole number or blank.' });
+        if (!plan_name || price_kes === undefined || !speed_limit_up_down) {
+            return res.status(400).json({ error: 'plan_name, price_kes, and speed_limit_up_down are required.' });
         }
-        if (bandwidth_limit_kbps !== undefined && bandwidth_limit_kbps !== null && bandwidth_limit_kbps !== '' && (!Number.isSafeInteger(Number(bandwidth_limit_kbps)) || Number(bandwidth_limit_kbps) < 1)) {
-            return res.status(400).json({ error: 'bandwidth_limit_kbps must be a positive whole number or blank.' });
+
+        let sessionDurationMins = null;
+        let billingCycleDays = null;
+        let dataCapBytes = null;
+        if (plan_type === 'HOTSPOT') {
+            if (!isBlank(body.billing_cycle_days)) return res.status(400).json({ error: 'billing_cycle_days applies only to PPPOE plans.' });
+            sessionDurationMins = positiveInt(body.session_duration_mins, 43200);
+            if (sessionDurationMins === null) return res.status(400).json({ error: 'Hotspot plans require session_duration_mins between 1 and 43200 (30 days).' });
+            if (!isBlank(body.data_cap_bytes)) {
+                dataCapBytes = Number(body.data_cap_bytes);
+                if (!Number.isSafeInteger(dataCapBytes) || dataCapBytes < 0) return res.status(400).json({ error: 'data_cap_bytes must be a non-negative whole number of bytes, or blank.' });
+            }
+        } else {
+            if (!isBlank(body.session_duration_mins)) return res.status(400).json({ error: 'session_duration_mins applies only to HOTSPOT plans.' });
+            if (!isBlank(body.data_cap_bytes)) return res.status(400).json({ error: 'data_cap_bytes applies only to HOTSPOT plans.' });
+            billingCycleDays = positiveInt(body.billing_cycle_days, 366);
+            if (billingCycleDays === null) return res.status(400).json({ error: 'PPPoE plans require billing_cycle_days between 1 and 366.' });
+        }
+
+        let validityDays = null;
+        if (!isBlank(body.validity_days)) {
+            validityDays = positiveInt(body.validity_days);
+            if (validityDays === null) return res.status(400).json({ error: 'validity_days must be a positive whole number or blank.' });
+        }
+        let bandwidthLimitKbps = null;
+        if (!isBlank(body.bandwidth_limit_kbps)) {
+            bandwidthLimitKbps = positiveInt(body.bandwidth_limit_kbps);
+            if (bandwidthLimitKbps === null) return res.status(400).json({ error: 'bandwidth_limit_kbps must be a positive whole number or blank.' });
         }
 
         const result = await query(
-            `INSERT INTO pricing_plans (plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes, validity_days, bandwidth_limit_kbps, is_active)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-            [plan_name, price_kes, speed_limit_up_down, session_duration_mins, data_cap_bytes || null,
-                validity_days === '' || validity_days === undefined ? null : validity_days || null,
-                bandwidth_limit_kbps === '' || bandwidth_limit_kbps === undefined ? null : bandwidth_limit_kbps || null,
-                is_active !== false]
+            `INSERT INTO pricing_plans (plan_name, price_kes, speed_limit_up_down, plan_type, session_duration_mins, billing_cycle_days, data_cap_bytes, validity_days, bandwidth_limit_kbps, is_active)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+            [plan_name, price_kes, speed_limit_up_down, plan_type, sessionDurationMins, billingCycleDays,
+                dataCapBytes, validityDays, bandwidthLimitKbps, is_active !== false]
         );
 
         await writeAuditLog(req, 'CREATE_PLAN', 'pricing_plans', result.rows[0].id, req.body);
@@ -200,14 +233,23 @@ async function updatePlan(req, res) {
             if (typeof fields.speed_limit_up_down !== 'string' || !/^\d+[kKmMgG]?\/\d+[kKmMgG]?$/.test(fields.speed_limit_up_down)) throw Object.assign(new Error('Use an upload/download rate such as 5M/10M.'), { status: 400 });
             updates.speed_limit_up_down = fields.speed_limit_up_down;
         }
+        if (fields.plan_type !== undefined && fields.plan_type !== 'HOTSPOT' && fields.plan_type !== 'PPPOE') {
+            throw Object.assign(new Error('plan_type must be HOTSPOT or PPPOE.'), { status: 400 });
+        }
         if (fields.session_duration_mins !== undefined) {
-            if (!Number.isSafeInteger(fields.session_duration_mins) || fields.session_duration_mins < 1) throw Object.assign(new Error('Session duration must be a positive whole number of minutes.'), { status: 400 });
-            updates.session_duration_mins = fields.session_duration_mins;
+            const mins = positiveInt(fields.session_duration_mins, 43200);
+            if (mins === null) throw Object.assign(new Error('Session duration must be a positive whole number of minutes (up to 43200).'), { status: 400 });
+            updates.session_duration_mins = mins;
+        }
+        if (fields.billing_cycle_days !== undefined) {
+            const days = positiveInt(fields.billing_cycle_days, 366);
+            if (days === null) throw Object.assign(new Error('Billing cycle must be a positive whole number of days (up to 366).'), { status: 400 });
+            updates.billing_cycle_days = days;
         }
         if (fields.data_cap_bytes !== undefined) {
             if (fields.data_cap_bytes === null || fields.data_cap_bytes === '') updates.data_cap_bytes = null;
-            else if (!Number.isSafeInteger(fields.data_cap_bytes) || fields.data_cap_bytes < 0) throw Object.assign(new Error('Data cap must be a non-negative whole number of bytes, or blank.'), { status: 400 });
-            else updates.data_cap_bytes = fields.data_cap_bytes;
+            else if (!Number.isSafeInteger(Number(fields.data_cap_bytes)) || Number(fields.data_cap_bytes) < 0) throw Object.assign(new Error('Data cap must be a non-negative whole number of bytes, or blank.'), { status: 400 });
+            else updates.data_cap_bytes = Number(fields.data_cap_bytes);
         }
         if (fields.validity_days !== undefined) {
             if (fields.validity_days === null || fields.validity_days === '') updates.validity_days = null;
@@ -223,11 +265,25 @@ async function updatePlan(req, res) {
             if (typeof fields.is_active !== 'boolean') throw Object.assign(new Error('is_active must be a boolean.'), { status: 400 });
             updates.is_active = fields.is_active;
         }
-        if (!Object.keys(updates).length) throw Object.assign(new Error('No valid fields provided to update.'), { status: 400 });
         const plan = await withTransaction(async client => {
-            const current = await client.query('SELECT id, archived_at FROM pricing_plans WHERE id = $1 FOR UPDATE', [id]);
+            const current = await client.query('SELECT id, plan_type, archived_at FROM pricing_plans WHERE id = $1 FOR UPDATE', [id]);
             if (!current.rowCount) throw Object.assign(new Error('Plan not found.'), { status: 404 });
             if (current.rows[0].archived_at) throw Object.assign(new Error('Restore this plan before editing it.'), { status: 409 });
+            const planType = current.rows[0].plan_type || 'HOTSPOT';
+            if (fields.plan_type !== undefined && fields.plan_type !== planType) {
+                throw Object.assign(new Error('A plan type cannot be changed. Create a new plan of the other type instead.'), { status: 409 });
+            }
+            if (planType === 'PPPOE') {
+                if ('session_duration_mins' in updates || 'data_cap_bytes' in updates) {
+                    throw Object.assign(new Error('PPPoE plans use a billing cycle, not a voucher duration or data cap.'), { status: 400 });
+                }
+                if (updates.billing_cycle_days === undefined && 'billing_cycle_days' in fields && isBlank(fields.billing_cycle_days)) {
+                    throw Object.assign(new Error('PPPoE plans require a billing cycle.'), { status: 400 });
+                }
+            } else if ('billing_cycle_days' in updates) {
+                throw Object.assign(new Error('Hotspot packages use a duration, not a billing cycle.'), { status: 400 });
+            }
+            if (!Object.keys(updates).length) throw Object.assign(new Error('No valid fields provided to update.'), { status: 400 });
             const names = Object.keys(updates);
             const values = names.map(field => updates[field]);
             values.push(id);
