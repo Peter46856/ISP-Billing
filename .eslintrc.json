@@ -11,5 +11,12 @@
     },
     "rules": {
         "no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }]
-    }
+    },
+    "overrides": [
+        {
+            "files": ["public/admin/js/**/*.js"],
+            "env": { "browser": true, "es2021": true, "node": false, "jest": false },
+            "parserOptions": { "ecmaVersion": 2022, "sourceType": "module" }
+        }
+    ]
 }
